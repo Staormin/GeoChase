@@ -7,12 +7,24 @@
     <div class="cursor-tooltip-content">
       <div class="cursor-tooltip-row">
         <span class="cursor-tooltip-label">{{ $t('common.distance') }}:</span>
-        <span class="cursor-tooltip-value">{{ tooltip.distance }}</span>
+
+        <span
+          class="cursor-tooltip-value"
+          :class="{ 'cursor-tooltip-typing': tooltip.typing?.field === 'distance' }"
+          data-testid="cursor-tooltip-distance"
+          >{{ typed('distance') ?? tooltip.distance }}</span
+        >
       </div>
 
       <div class="cursor-tooltip-row">
         <span class="cursor-tooltip-label">{{ $t('common.azimuth') }}:</span>
-        <span class="cursor-tooltip-value">{{ tooltip.azimuth }}</span>
+
+        <span
+          class="cursor-tooltip-value"
+          :class="{ 'cursor-tooltip-typing': tooltip.typing?.field === 'azimuth' }"
+          data-testid="cursor-tooltip-azimuth"
+          >{{ typed('azimuth') ?? tooltip.azimuth }}</span
+        >
       </div>
     </div>
   </div>
@@ -25,7 +37,15 @@ interface Props {
   tooltip: CursorTooltipData;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
+
+/** The value being typed in this field, with a caret and its unit. */
+function typed(field: 'azimuth' | 'distance') {
+  const typing = props.tooltip.typing;
+  if (typing?.field !== field) return null;
+  if (field === 'azimuth') return `${typing.text}▏°`;
+  return /[a-z]/i.test(typing.text) ? `${typing.text}▏` : `${typing.text}▏ km`;
+}
 </script>
 <style scoped>
 /* Cursor tooltip for free hand drawing */
@@ -61,5 +81,10 @@ defineProps<Props>();
   color: rgb(var(--v-theme-on-surface));
   font-weight: 600;
   font-family: monospace;
+}
+
+.cursor-tooltip-typing {
+  color: rgb(var(--v-theme-primary));
+  border-bottom: 1px solid rgb(var(--v-theme-primary));
 }
 </style>

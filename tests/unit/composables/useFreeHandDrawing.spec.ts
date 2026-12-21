@@ -572,12 +572,7 @@ describe('useFreeHandDrawing', () => {
         expect.any(Number),
         expect.any(Number),
         'My Custom Line',
-        'coordinate',
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined
+        'coordinate'
       );
     });
 
@@ -674,12 +669,9 @@ describe('useFreeHandDrawing', () => {
         expect.any(Number),
         expect.any(Number),
         expect.any(String),
-        'coordinate',
-        undefined,
-        90,
-        undefined,
-        undefined,
-        undefined
+        'azimuth',
+        5,
+        90
       );
     });
 
@@ -1057,6 +1049,155 @@ describe('useFreeHandDrawing', () => {
           originalEvent: {},
         });
       }).not.toThrow();
+    });
+  });
+  describe('typed azimuth and distance', () => {
+    function press(key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(event);
+      return event;
+    }
+    function type(text: string) {
+      for (const key of text) press(key);
+    }
+    let cleanup: () => void;
+    function startDrawing(startCoord: string | null = '48.8566, 2.3522') {
+      uiStore.startFreeHandDrawing(startCoord, undefined, '');
+      const drawing = useFreeHandDrawing(mockMapContainer, mockDrawing, cursorTooltip);
+      drawing.setup();
+      cleanup = drawing.cleanup;
+    }
+    afterEach(() => cleanup?.());
+
+    it('shows the azimuth being typed and sets it with Enter', () => {
+      startDrawing();
+      type('45,5');
+      expect(cursorTooltip.value.typing).toEqual({ field: 'azimuth', text: '45,5' });
+      expect(cursorTooltip.value.visible).toBe(true);
+      expect(uiStore.freeHandDrawing.azimuth).toBeUndefined();
+
+      expect(press('Enter').defaultPrevented).toBe(true);
+      expect(uiStore.freeHandDrawing.azimuth).toBe(45.5);
+      expect(cursorTooltip.value.typing).toBeUndefined();
+      expect(cursorTooltip.value.azimuth).toBe('45.50° (locked)');
+    });
+
+    it('creates an azimuth line once the azimuth and the distance are typed', () => {
+      startDrawing();
+      type('405');
+      press('Enter');
+      // Azimuths wrap around the compass; digits then go to the distance.
+      expect(uiStore.freeHandDrawing.azimuth).toBe(45);
+      type('250m');
+      expect(cursorTooltip.value.typing).toEqual({ field: 'distance', text: '250m' });
+      press('Enter');
+
+      expect(mockDrawing.drawLineSegment).toHaveBeenCalledWith(
+        48.8566,
+        2.3522,
+        expect.closeTo(48.8666),
+        expect.closeTo(2.3622),
+        expect.any(String),
+        'azimuth',
+        0.25,
+        45
+      );
+      expect(uiStore.freeHandDrawing.isDrawing).toBe(false);
+    });
+
+    it('drops the value being typed with Escape, without cancelling the drawing', () => {
+      startDrawing();
+      const appShortcut = vi.fn();
+      document.addEventListener('keydown', appShortcut);
+      type('7');
+      press('Escape');
+      expect(cursorTooltip.value.typing).toBeUndefined();
+      expect(uiStore.freeHandDrawing.isDrawing).toBe(true);
+      expect(appShortcut).not.toHaveBeenCalled();
+
+      // With nothing typed, Escape reaches the app, which cancels the drawing.
+      press('Escape');
+      expect(appShortcut).toHaveBeenCalledTimes(1);
+      document.removeEventListener('keydown', appShortcut);
+    });
+
+    it('keeps an invalid value to correct, and Backspace releases the last value set', () => {
+      startDrawing();
+      type('.');
+      press('Enter');
+      expect(uiStore.freeHandDrawing.azimuth).toBeUndefined();
+      expect(cursorTooltip.value.typing).toEqual({ field: 'azimuth', text: '.' });
+      press('Backspace');
+      expect(cursorTooltip.value.typing).toEqual({ field: 'azimuth', text: '' });
+      press('Backspace');
+      expect(cursorTooltip.value.typing).toBeUndefined();
+
+      type('10');
+      press('Enter');
+      // Once the azimuth is set, Tab goes back to it.
+      press('Tab');
+      expect(cursorTooltip.value.typing).toEqual({ field: 'azimuth', text: '' });
+      press('Tab');
+      type('3');
+      press('Enter');
+      expect(mockDrawing.drawLineSegment).toHaveBeenCalledTimes(1);
+
+      startDrawing();
+      type('10');
+      press('Enter');
+      expect(uiStore.freeHandDrawing.azimuth).toBe(10);
+      expect(press('Backspace').defaultPrevented).toBe(true);
+      expect(uiStore.freeHandDrawing.azimuth).toBeUndefined();
+      expect(press('Backspace').defaultPrevented).toBe(false);
+    });
+
+    it('types a distance first with Tab, then the click sets the direction', () => {
+      startDrawing();
+      press('Tab');
+      expect(cursorTooltip.value.typing).toEqual({ field: 'distance', text: '' });
+      type('1.2');
+      press('Enter');
+      expect(uiStore.freeHandDrawing.distance).toBe(1.2);
+
+      const clickHandler = mockMapContainer.map.value.on.mock.calls.find(
+        (call: any) => call[0] === 'click'
+      )?.[1];
+      clickHandler({
+        stopPropagation: vi.fn(),
+        coordinate: [2.36 * 111_319.49, 48.86 * 111_319.49],
+        pixel: [500, 400],
+        originalEvent: {},
+      });
+      // No snapping to points: the typed distance would no longer hold.
+      expect(mockMapContainer.map.value.forEachFeatureAtPixel).not.toHaveBeenCalled();
+      expect(mockDrawing.drawLineSegment).toHaveBeenCalledWith(
+        48.8566,
+        2.3522,
+        expect.closeTo(48.8666),
+        expect.closeTo(2.3622),
+        expect.any(String),
+        'coordinate'
+      );
+    });
+
+    it('leaves keys alone in fields, with modifiers, or before the start is set', () => {
+      startDrawing();
+      const input = document.createElement('input');
+      document.body.append(input);
+      press('4', {}, input);
+      press('4', { ctrlKey: true });
+      const button = document.createElement('button');
+      document.body.append(button);
+      expect(press('Tab', {}, button).defaultPrevented).toBe(false);
+      expect(press('Enter').defaultPrevented).toBe(false);
+      expect(cursorTooltip.value.typing).toBeUndefined();
+      input.remove();
+      button.remove();
+      cleanup();
+
+      startDrawing(null);
+      press('4');
+      expect(cursorTooltip.value.typing).toBeUndefined();
     });
   });
 });

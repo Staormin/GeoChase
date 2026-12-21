@@ -499,7 +499,7 @@ const DEFAULT_DATA: Section[] = [
           },
           {
             label: 'Main levée',
-            text: 'Placez le départ puis déplacez le curseur et cliquez pour terminer. Maintenez Alt pour verrouiller l’azimut ou Ctrl pour verrouiller la distance.',
+            text: 'Placez le départ puis déplacez le curseur et cliquez pour terminer. Tapez un azimut ou une distance puis Entrée pour les fixer exactement ; Retour arrière les libère. Maintenez Alt pour verrouiller l’azimut ou Ctrl pour verrouiller la distance.',
           },
           {
             label: 'Créer depuis deux points',

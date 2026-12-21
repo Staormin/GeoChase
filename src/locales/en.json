@@ -322,7 +322,7 @@
     "startDrawing": "Start Drawing",
     "selectOrClickMap": "Select a saved coordinate or click on map",
     "freeDirectionPlaceholder": "Leave empty for free direction",
-    "freeHandInstructions": "Choose the start, then move the mouse to draw. Existing points snap into place. Hold Alt on a snapped point to extend the line through it; release Alt to unlock it. Click to finish, Escape to cancel.",
+    "freeHandInstructions": "Choose the start, then move the mouse to draw. Existing points snap into place. Hold Alt on a snapped point to extend the line through it; release Alt to unlock it. Click to finish, Escape to cancel. While drawing, type an azimuth or a distance and press Enter to set it exactly.",
     "errors": {
       "invalidCoordinates": "Invalid coordinates",
       "invalidAzimuth": "Azimuth must be between 0 and 360",
@@ -700,7 +700,7 @@
         "angle": "Line at Angle: Select a start point, then a reference line passing through it. Crossing points and endpoints are supported; choose the reference when several lines meet there. Enter the angle relative to the line's start-to-end direction and the distance in the displayed unit. If no line passes through your point, create one first or use Azimuth Line for a compass bearing.",
         "intersection": "Intersection Mode: Draw a line through a point and extend it by the specified distance beyond that point",
         "parallel": "Parallel Mode: Draw a parallel line (latitude) across the map",
-        "freeHand": "Free Hand Mode: Draw lines interactively by clicking on the map with optional azimuth lock",
+        "freeHand": "Free Hand Mode: Draw lines interactively by clicking on the map with optional azimuth lock; type an azimuth or a distance, then Enter, to set it exactly",
         "dragDrop": "Drag & Drop: Drag a point to another point in the layers panel to create a line between them On the map, press and drag from a point: the line snaps to other points. Release on another point to create the line. While snapped to a point, hold Alt to lock it as a through-point and extend the line. Release Alt to resume free drawing."
       },
       "point": {
@@ -1295,7 +1295,12 @@
     "dragToPoint": "Drag onto another point to create a two-point line",
     "intersectionThrough": "Intersection through {name} (Alt held)",
     "releaseAltToUnlock": "Release Alt to unlock the point",
-    "holdAltForIntersection": "Hold Alt to extend the line through this point"
+    "holdAltForIntersection": "Hold Alt to extend the line through this point",
+    "azimuthSet": "Azimuth set to {value}°",
+    "distanceSet": "Distance set to {value} km",
+    "typeAzimuth": "Type an azimuth, then Enter (Tab: distance)",
+    "typeDistance": "Type a distance, then Enter, or click",
+    "backspaceToRelease": "Backspace to release"
   },
   "precision": {
     "modeActive": "Precision Mode Active"

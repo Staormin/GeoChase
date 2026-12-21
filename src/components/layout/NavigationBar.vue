@@ -75,9 +75,51 @@
             {{ $t('freehand.moveToSetEndpoint') }} • {{ $t('freehand.clickToConfirm') }}
           </template>
 
+          <template v-if="instructions.freeHandDrawing.azimuth !== undefined">
+            •
+            {{
+              $t('freehand.azimuthSet', {
+                value: instructions.freeHandDrawing.azimuth.toFixed(2),
+              })
+            }}
+          </template>
+
+          <template v-if="instructions.freeHandDrawing.distance !== undefined">
+            •
+            {{
+              $t('freehand.distanceSet', {
+                value: instructions.freeHandDrawing.distance.toFixed(3),
+              })
+            }}
+          </template>
+
+          <template
+            v-if="
+              instructions.freeHandDrawing.startCoord &&
+              !instructions.freeHandDrawing.snappedPointName &&
+              !instructions.freeHandDrawing.intersectionPointName
+            "
+          >
+            •
+            {{
+              instructions.freeHandDrawing.azimuth === undefined
+                ? $t('freehand.typeAzimuth')
+                : $t('freehand.typeDistance')
+            }}
+            <template
+              v-if="
+                instructions.freeHandDrawing.azimuth !== undefined ||
+                instructions.freeHandDrawing.distance !== undefined
+              "
+            >
+              • {{ $t('freehand.backspaceToRelease') }}
+            </template>
+          </template>
+
           <template
             v-if="
               instructions.freeHandDrawing.azimuth === undefined &&
+              instructions.freeHandDrawing.distance === undefined &&
               !instructions.freeHandDrawing.snappedPointName &&
               !instructions.freeHandDrawing.intersectionPointName
             "

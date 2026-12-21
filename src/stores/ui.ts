@@ -55,6 +55,8 @@ export interface FreeHandDrawing {
   isDrawing: boolean;
   startCoord: string | null;
   azimuth: number | undefined;
+  /** A length typed while drawing, in kilometres: the line keeps it whatever the pointer. */
+  distance?: number;
   name: string;
 }
 
@@ -336,6 +338,7 @@ export const useUIStore = defineStore('ui', () => {
       isDrawing: true,
       startCoord,
       azimuth,
+      distance: undefined,
       name,
     };
     if (!keepSidebarOpen) sidebarOpen.value = false;
@@ -346,6 +349,7 @@ export const useUIStore = defineStore('ui', () => {
       isDrawing: false,
       startCoord: null,
       azimuth: undefined,
+      distance: undefined,
       name: '',
     };
   }

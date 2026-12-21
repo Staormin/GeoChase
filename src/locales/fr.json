@@ -322,7 +322,7 @@
     "startDrawing": "Commencer le dessin",
     "selectOrClickMap": "Sélectionner une coordonnée ou cliquer sur la carte",
     "freeDirectionPlaceholder": "Laisser vide pour direction libre",
-    "freeHandInstructions": "Choisissez le départ puis déplacez la souris pour tracer. Les points existants sont aimantés. Maintenez Alt sur un point aimanté pour prolonger la ligne en passant par lui ; relâchez Alt pour le déverrouiller. Cliquez pour terminer, Échap pour annuler.",
+    "freeHandInstructions": "Choisissez le départ puis déplacez la souris pour tracer. Les points existants sont aimantés. Maintenez Alt sur un point aimanté pour prolonger la ligne en passant par lui ; relâchez Alt pour le déverrouiller. Cliquez pour terminer, Échap pour annuler. Pendant le tracé, tapez un azimut ou une distance puis Entrée pour les fixer exactement.",
     "errors": {
       "invalidCoordinates": "Coordonnées invalides",
       "invalidAzimuth": "L'azimut doit être entre 0 et 360",
@@ -700,7 +700,7 @@
         "angle": "Ligne avec angle : Sélectionnez un point de départ, puis une ligne de référence passant par ce point. Les points de croisement et les extrémités sont pris en charge ; choisissez la référence lorsque plusieurs lignes s'y rejoignent. Saisissez l'angle par rapport au sens de la ligne, du départ vers l'arrivée, et la distance dans l’unité affichée. Si aucune ligne ne passe par votre point, créez-en une ou utilisez Ligne azimut pour choisir un cap.",
         "intersection": "Mode intersection : Tracez une ligne passant par un point et prolongez-la de la distance indiquée après ce point",
         "parallel": "Mode parallèle : Tracez une ligne parallèle (latitude) sur toute la carte",
-        "freeHand": "Mode main levée : Dessinez des lignes de manière interactive en cliquant sur la carte avec verrouillage d'azimut optionnel",
+        "freeHand": "Mode main levée : Dessinez des lignes de manière interactive en cliquant sur la carte avec verrouillage d'azimut optionnel ; tapez un azimut ou une distance, puis Entrée, pour les fixer exactement",
         "dragDrop": "Glisser-déposer : Faites glisser un point vers un autre point dans le panneau des calques pour créer une ligne entre eux Sur la carte, maintenez le clic sur un point puis déplacez la souris : le tracé s’accroche aux autres points. Relâchez sur un autre point pour créer la ligne. Quand la ligne est accrochée à un point, maintenez Alt pour le verrouiller comme point de passage et prolonger la ligne. Relâchez Alt pour revenir au tracé libre."
       },
       "point": {
@@ -1295,7 +1295,12 @@
     "dragToPoint": "Faites glisser vers un autre point pour créer une ligne à deux points",
     "intersectionThrough": "Intersection par {name} (Alt maintenu)",
     "releaseAltToUnlock": "Relâchez Alt pour déverrouiller le point",
-    "holdAltForIntersection": "Maintenez Alt pour prolonger la ligne par ce point"
+    "holdAltForIntersection": "Maintenez Alt pour prolonger la ligne par ce point",
+    "azimuthSet": "Azimut fixé à {value}°",
+    "distanceSet": "Distance fixée à {value} km",
+    "typeAzimuth": "Tapez un azimut puis Entrée (Tab : distance)",
+    "typeDistance": "Tapez une distance puis Entrée, ou cliquez",
+    "backspaceToRelease": "Retour arrière pour libérer"
   },
   "precision": {
     "modeActive": "Mode précision actif"

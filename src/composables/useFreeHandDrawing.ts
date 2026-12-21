@@ -10,7 +10,7 @@ import type { Ref, WatchStopHandle } from 'vue';
 import { Feature } from 'ol';
 import { LineString } from 'ol/geom';
 import Interaction from 'ol/interaction/Interaction';
-import { toLonLat } from 'ol/proj';
+import { fromLonLat, toLonLat } from 'ol/proj';
 import { Stroke, Style } from 'ol/style';
 import { watch } from 'vue';
 import { useDistanceDisplay } from '@/composables/useDistanceDisplay';
@@ -44,6 +44,8 @@ export function useFreeHandDrawing(
   let pendingDrag: { point: PointElement; pixel: number[]; pointerId: number } | null = null;
   let dragging = false;
   let pointInteraction: Interaction | undefined;
+  /** An azimuth or a distance being typed, applied with Enter. */
+  let typing: CursorTooltipData['typing'];
 
   function sameCoordinates(a: PointElement['coordinates'], b: PointElement['coordinates']) {
     return Math.abs(a.lat - b.lat) < 1e-9 && Math.abs(a.lon - b.lon) < 1e-9;
@@ -72,8 +74,10 @@ export function useFreeHandDrawing(
 
   function snapPoint(event: MapBrowserEvent) {
     const start = parseStartCoordinates(uiStore.freeHandDrawing.startCoord);
-    // A preset azimuth remains an explicit direction constraint after choosing the start.
-    if (start && uiStore.freeHandDrawing.azimuth !== undefined) return;
+    // A preset or typed azimuth or distance remains an explicit constraint after choosing the
+    // start: snapping to a point would override it.
+    const { azimuth, distance } = uiStore.freeHandDrawing;
+    if (start && (azimuth !== undefined || distance !== undefined)) return;
     return pointAt(event.pixel, start ?? undefined);
   }
 
@@ -129,6 +133,7 @@ export function useFreeHandDrawing(
     setCursor(null);
     lockedAzimuth = null;
     lockedDistance = null;
+    setTyping(undefined);
     cursorTooltip.value.visible = false;
   }
 
@@ -181,8 +186,12 @@ export function useFreeHandDrawing(
       lockedAzimuth = null;
     }
 
-    // Handle ctrl key - lock distance
-    if (isCtrlPressed && azimuth === undefined) {
+    const typedDistance = uiStore.freeHandDrawing.distance;
+    if (typedDistance !== undefined) {
+      distance = typedDistance;
+      lockedDistance = null;
+    } else if (isCtrlPressed && azimuth === undefined) {
+      // Handle ctrl key - lock distance
       if (lockedDistance === null) {
         lockedDistance = distance;
       }
@@ -203,7 +212,9 @@ export function useFreeHandDrawing(
     isCtrlPressed: boolean,
     inverseBearing: number
   ): void => {
-    cursorTooltip.value.distance = `${formatDistance(distance)}${isCtrlPressed && azimuth === undefined ? ' (locked)' : ''}`;
+    const distanceLocked =
+      uiStore.freeHandDrawing.distance !== undefined || (isCtrlPressed && azimuth === undefined);
+    cursorTooltip.value.distance = `${formatDistance(distance)}${distanceLocked ? ' (locked)' : ''}`;
 
     if (azimuth !== undefined) {
       const inverseAzimuth = inverseBearing;
@@ -231,6 +242,8 @@ export function useFreeHandDrawing(
     if (effectiveAzimuth !== null) {
       const endpoint = destinationPoint(startLat, startLon, distance, effectiveAzimuth);
       return { lat: endpoint.lat, lon: endpoint.lon };
+    } else if (uiStore.freeHandDrawing.distance !== undefined) {
+      return destinationPoint(startLat, startLon, uiStore.freeHandDrawing.distance, bearing);
     } else if (isCtrlPressed && lockedDistance !== null && azimuth === undefined) {
       const endpoint = destinationPoint(startLat, startLon, lockedDistance, bearing);
       return { lat: endpoint.lat, lon: endpoint.lon };
@@ -379,7 +392,7 @@ export function useFreeHandDrawing(
       return;
     }
 
-    const { startCoord, azimuth, name } = uiStore.freeHandDrawing;
+    const { startCoord, azimuth } = uiStore.freeHandDrawing;
 
     const start = parseStartCoordinates(startCoord);
     if (!start) {
@@ -396,8 +409,9 @@ export function useFreeHandDrawing(
     const { lat: startLat, lon: startLon } = start;
 
     let endLat: number, endLon: number;
+    const typedDistance = uiStore.freeHandDrawing.distance;
     // getDistance returns meters, convert to km
-    let distance = getDistance([startLon, startLat], [lng, lat]) / 1000;
+    let distance = typedDistance ?? getDistance([startLon, startLat], [lng, lat]) / 1000;
     let bearing = calculateBearing(startLat, startLon, lat, lng);
 
     try {
@@ -406,12 +420,16 @@ export function useFreeHandDrawing(
         if (isAltPressed && lockedAzimuth !== null) {
           bearing = lockedAzimuth;
         }
-        if (isCtrlPressed && lockedDistance !== null) {
+        if (typedDistance === undefined && isCtrlPressed && lockedDistance !== null) {
           distance = lockedDistance;
         }
 
         if (isAltPressed && lockedAzimuth !== null) {
           const endpoint = destinationPoint(startLat, startLon, distance, lockedAzimuth);
+          endLat = endpoint.lat;
+          endLon = endpoint.lon;
+        } else if (typedDistance !== undefined) {
+          const endpoint = destinationPoint(startLat, startLon, typedDistance, bearing);
           endLat = endpoint.lat;
           endLon = endpoint.lon;
         } else if (isCtrlPressed && lockedDistance !== null) {
@@ -424,7 +442,7 @@ export function useFreeHandDrawing(
         }
       } else {
         // getDistance returns meters, convert to km
-        const dist = getDistance([startLon, startLat], [lng, lat]) / 1000;
+        const dist = typedDistance ?? getDistance([startLon, startLat], [lng, lat]) / 1000;
         const endpoint = destinationPoint(startLat, startLon, dist, azimuth);
         endLat = endpoint.lat;
         endLon = endpoint.lon;
@@ -434,6 +452,18 @@ export function useFreeHandDrawing(
       return;
     }
 
+    completeLine(startLat, startLon, endLat, endLon, snapped);
+  };
+
+  /** Adds the line drawn, named after its points or its measures, and ends the drawing. */
+  function completeLine(
+    startLat: number,
+    startLon: number,
+    endLat: number,
+    endLon: number,
+    snapped?: PointElement
+  ) {
+    const { azimuth, name } = uiStore.freeHandDrawing;
     // Remove preview layer
     if (previewFeature) {
       const previewSource = mapContainer.linesSource?.value;
@@ -449,31 +479,45 @@ export function useFreeHandDrawing(
       sameCoordinates(point.coordinates, { lat: startLat, lon: startLon })
     );
     if (!lineName && snapped && origin) lineName = `${origin.name} → ${snapped.name}`;
+    // getDistance returns meters, convert to km
+    const length = getDistance([startLon, startLat], [endLon, endLat]) / 1000;
     if (!lineName) {
-      // getDistance returns meters, convert to km
-      const dist = getDistance([startLon, startLat], [endLon, endLat]) / 1000;
       const finalBearing = calculateBearing(startLat, startLon, endLat, endLon);
       const inverseBearing = calculateBearing(endLat, endLon, startLat, startLon);
-      lineName = `Line ${formatDistance(dist, 1)} • ${finalBearing.toFixed(1)}°/${inverseBearing.toFixed(1)}°`;
+      lineName = `Line ${formatDistance(length, 1)} • ${finalBearing.toFixed(1)}°/${inverseBearing.toFixed(1)}°`;
     }
 
     const through = intersectionLock?.point.coordinates;
-    const totalDistance = through
-      ? getDistance([startLon, startLat], [endLon, endLat]) / 1000
-      : undefined;
-    drawing.drawLineSegment(
-      startLat,
-      startLon,
-      endLat,
-      endLon,
-      lineName,
-      through ? 'intersection' : 'coordinate',
-      totalDistance,
-      through ? undefined : azimuth,
-      through?.lat,
-      through?.lon,
-      totalDistance
-    );
+    if (through) {
+      drawing.drawLineSegment(
+        startLat,
+        startLon,
+        endLat,
+        endLon,
+        lineName,
+        'intersection',
+        length,
+        undefined,
+        through.lat,
+        through.lon,
+        length
+      );
+    } else if (azimuth === undefined) {
+      drawing.drawLineSegment(startLat, startLon, endLat, endLon, lineName, 'coordinate');
+    } else {
+      // A set azimuth makes an azimuth line: editing it shows the exact bearing, and a projection
+      // change keeps it.
+      drawing.drawLineSegment(
+        startLat,
+        startLon,
+        endLat,
+        endLon,
+        lineName,
+        'azimuth',
+        uiStore.freeHandDrawing.distance ?? length,
+        azimuth
+      );
+    }
 
     uiStore.addToast('Line segment added successfully!', 'success');
     uiStore.stopFreeHandDrawing();
@@ -481,7 +525,168 @@ export function useFreeHandDrawing(
     // Reset locked values
     lockedAzimuth = null;
     lockedDistance = null;
-  };
+  }
+
+  function setTyping(value: CursorTooltipData['typing']) {
+    typing = value;
+    cursorTooltip.value.typing = value && { ...value };
+  }
+
+  /** A typed azimuth in degrees, within [0, 360). */
+  function typedAzimuth(text: string) {
+    if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(text)) return null;
+    const degrees = Number(text.replace(',', '.'));
+    return Number.isFinite(degrees) ? ((degrees % 360) + 360) % 360 : null;
+  }
+
+  /** A typed distance in kilometres; "250m" is in metres. */
+  function typedDistance(text: string) {
+    const match = /^(\d+(?:[.,]\d*)?|[.,]\d+)(km|m)?$/i.exec(text);
+    if (!match) return null;
+    const value = Number(match[1]!.replace(',', '.'));
+    if (!Number.isFinite(value) || value <= 0) return null;
+    return match[2]?.toLowerCase() === 'm' ? value / 1000 : value;
+  }
+
+  /** Applies the value being typed; false while it is not a valid number. */
+  function commitTyping() {
+    if (!typing) return true;
+    if (!typing.text) {
+      setTyping(undefined);
+      return true;
+    }
+    const value =
+      typing.field === 'azimuth' ? typedAzimuth(typing.text) : typedDistance(typing.text);
+    if (value === null) return false;
+    if (typing.field === 'azimuth') uiStore.freeHandDrawing.azimuth = value;
+    else uiStore.freeHandDrawing.distance = value;
+    lockedAzimuth = null;
+    lockedDistance = null;
+    setTyping(undefined);
+    return true;
+  }
+
+  /** Shows the typed constraints on the preview, or creates the line once both are set. */
+  function applyConstraints(start: { lat: number; lon: number }) {
+    const { azimuth, distance } = uiStore.freeHandDrawing;
+    if (!typing && azimuth !== undefined && distance !== undefined) {
+      let end;
+      try {
+        end = destinationPoint(start.lat, start.lon, distance, azimuth);
+      } catch {
+        uiStore.addToast(i18n.global.t('line.errors.unreachableDestination'), 'error');
+        uiStore.freeHandDrawing.distance = undefined;
+        return;
+      }
+      completeLine(start.lat, start.lon, end.lat, end.lon);
+      return;
+    }
+    if (lastPointer) {
+      handleMouseMove(lastPointer);
+    } else {
+      // Typed before the pointer reached the map: show the values next to the start point.
+      const pixel = mapContainer.map.value?.getPixelFromCoordinate?.(
+        fromLonLat([start.lon, start.lat])
+      );
+      cursorTooltip.value.x = (pixel?.[0] ?? 0) + 20;
+      cursorTooltip.value.y = (pixel?.[1] ?? 0) + 20;
+      cursorTooltip.value.distance =
+        distance === undefined ? '—' : `${formatDistance(distance)} (locked)`;
+      cursorTooltip.value.azimuth = azimuth === undefined ? '—' : `${azimuth.toFixed(2)}° (locked)`;
+    }
+    if (typing) cursorTooltip.value.visible = true;
+  }
+
+  /** The start of the line being drawn, when this key may type a value for it. */
+  function typingStart(event: KeyboardEvent) {
+    const modified = event.ctrlKey || event.metaKey || event.altKey || event.isComposing;
+    if (!uiStore.freeHandDrawing.isDrawing || modified || intersectionLock) return null;
+    if (isEditable(event.target)) return null;
+    return parseStartCoordinates(uiStore.freeHandDrawing.startCoord);
+  }
+
+  /** Removes the last typed character, or else releases the last value set. */
+  function erase() {
+    const state = uiStore.freeHandDrawing;
+    if (typing) {
+      setTyping(typing.text ? { ...typing, text: typing.text.slice(0, -1) } : undefined);
+    } else if (state.distance !== undefined) {
+      state.distance = undefined;
+    } else if (state.azimuth === undefined) {
+      return false;
+    } else {
+      state.azimuth = undefined;
+    }
+    return true;
+  }
+
+  function onMap(target: EventTarget | null) {
+    if (target === document.body) return true;
+    const element = mapContainer.map.value?.getTargetElement?.();
+    return !!element && target instanceof Node && element.contains(target);
+  }
+
+  function isEditable(target: EventTarget | null) {
+    return (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        !!target.closest('input, textarea, select, [role="textbox"], [role="combobox"]'))
+    );
+  }
+
+  /**
+   * Typing while drawing sets an exact azimuth, then a distance: digits, Enter to apply, Tab to
+   * switch, Backspace to correct or release the last value, Escape to drop what is being typed.
+   */
+  function handleTyping(event: KeyboardEvent) {
+    const state = uiStore.freeHandDrawing;
+    const start = typingStart(event);
+    if (!start) return;
+    const nextField = () => (state.azimuth === undefined ? 'azimuth' : 'distance');
+    const { key } = event;
+    if (/^[\d.,]$/.test(key) || (typing?.field === 'distance' && /^[km]$/i.test(key))) {
+      setTyping({ field: typing?.field ?? nextField(), text: (typing?.text ?? '') + key });
+    } else {
+      switch (key) {
+        case 'Backspace': {
+          if (!erase()) return;
+          break;
+        }
+        case 'Tab': {
+          // Tab still moves the focus between the page's controls when nothing is typed.
+          if (!typing && !onMap(event.target)) return;
+          // Switches to the other value than the one typed, or than the one digits would type.
+          const field = typing?.field ?? nextField();
+          if (!commitTyping()) {
+            event.preventDefault();
+            return;
+          }
+          setTyping({ field: field === 'azimuth' ? 'distance' : 'azimuth', text: '' });
+          break;
+        }
+        case 'Enter': {
+          if (!typing) return;
+          if (!commitTyping()) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          break;
+        }
+        case 'Escape': {
+          if (!typing) return;
+          setTyping(undefined);
+          break;
+        }
+        default: {
+          return;
+        }
+      }
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    applyConstraints(start);
+  }
 
   const handleEscape = () => {
     if (uiStore.freeHandDrawing.isDrawing) {
@@ -581,6 +786,8 @@ export function useFreeHandDrawing(
       window.addEventListener('blur', cancelGesture);
       document.addEventListener('keydown', handleAlt);
       document.addEventListener('keyup', handleAlt);
+      // Captured: Escape and Enter then reach the value being typed before the app's shortcuts.
+      document.addEventListener('keydown', handleTyping, true);
       map.on('pointermove', handleMouseMove);
       map.on('click', handleMapClick);
     }
@@ -606,6 +813,7 @@ export function useFreeHandDrawing(
     window.removeEventListener('blur', cancelGesture);
     document.removeEventListener('keydown', handleAlt);
     document.removeEventListener('keyup', handleAlt);
+    document.removeEventListener('keydown', handleTyping, true);
     const map = mapContainer.map.value;
     map?.getViewport()?.removeEventListener('pointercancel', cancelPointer);
     if (pointInteraction) map?.removeInteraction(pointInteraction);
