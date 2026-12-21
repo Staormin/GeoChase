@@ -1,4 +1,4 @@
-import type { ProjectLayerData, ProjectProjection } from '@/types/project';
+import type { ProjectLayerData, ProjectProjection, ProjectRegion } from '@/types/project';
 import { parseProjectJSON } from '@/domain/layers';
 
 const DRAFT_KEY = 'geochase_unassigned_work';
@@ -8,6 +8,7 @@ export interface RecoverySource {
   name: string;
   data: ProjectLayerData;
   projection: ProjectProjection;
+  region: ProjectRegion;
 }
 
 /** Read known historical formats without modifying or deleting their source. */
@@ -56,8 +57,12 @@ export function getRecoverySources(): RecoverySource[] {
   return sources;
 }
 
-export function saveUnassignedWork(data: ProjectLayerData, projection: ProjectProjection): void {
-  localStorage.setItem(DRAFT_KEY, JSON.stringify({ data, projection }));
+export function saveUnassignedWork(
+  data: ProjectLayerData,
+  projection: ProjectProjection,
+  region: ProjectRegion
+): void {
+  localStorage.setItem(DRAFT_KEY, JSON.stringify({ data, projection, region }));
 }
 
 export function clearUnassignedWork(): void {

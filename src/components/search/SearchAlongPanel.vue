@@ -82,12 +82,14 @@ import {
 } from '@/services/geoportail';
 import { createSearchZoneLayer, removeSearchZoneLayer } from '@/services/searchZone';
 import { useLayersStore } from '@/stores/layers';
+import { useProjectsStore } from '@/stores/projects';
 import { useUIStore } from '@/stores/ui';
 
 const { sampleLine } = useProjectGeometry();
 
 const uiStore = useUIStore();
 const layersStore = useLayersStore();
+const projectsStore = useProjectsStore();
 const mapContainer = useMapContext();
 const scrollContainer = ref<HTMLElement | null>(null);
 const { t } = useI18n();
@@ -654,7 +656,8 @@ async function handleSearch() {
     const locations = await searchLocationsNearPath(
       pathPoints.value,
       searchDistance.value,
-      bufferPolygon.value // Use buffer polygon for precise spatial filtering
+      bufferPolygon.value, // Use buffer polygon for precise spatial filtering
+      projectsStore.activeRegion
     );
 
     results.value = locations;

@@ -2,11 +2,15 @@
  * Composable for generating automatic line segment names based on mode and coordinates
  */
 
-import { getReverseGeocodeAddress } from '@/services/address';
+import { reverseGeocode } from '@/services/geocoding';
 import { useLayersStore } from '@/stores/layers';
+import { useProjectsStore } from '@/stores/projects';
 
 export function useLineNameGeneration() {
   const layersStore = useLayersStore();
+  const projectsStore = useProjectsStore();
+  const nearestAddress = (lat: number, lon: number) =>
+    reverseGeocode(lat, lon, projectsStore.activeRegion);
 
   /**
    * Find a point by lat/lon with tolerance
@@ -27,7 +31,7 @@ export function useLineNameGeneration() {
       return point.name;
     }
 
-    const { address } = await getReverseGeocodeAddress(lat, lon);
+    const { address } = await nearestAddress(lat, lon);
     return address || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
   }
 
@@ -51,19 +55,19 @@ export function useLineNameGeneration() {
       const endName = endPoint?.name;
 
       if (startName) {
-        const { address } = await getReverseGeocodeAddress(endLat, endLon);
+        const { address } = await nearestAddress(endLat, endLon);
         const generatedEndName = address || `${endLat.toFixed(4)}, ${endLon.toFixed(4)}`;
         return `${startName} => ${generatedEndName}`;
       } else {
-        const { address } = await getReverseGeocodeAddress(startLat, startLon);
+        const { address } = await nearestAddress(startLat, startLon);
         const generatedStartName = address || `${startLat.toFixed(4)}, ${startLon.toFixed(4)}`;
         return `${generatedStartName} => ${endName}`;
       }
     } else {
       // Neither point exists, try reverse geocoding for both
       const [startResult, endResult] = await Promise.all([
-        getReverseGeocodeAddress(startLat, startLon),
-        getReverseGeocodeAddress(endLat, endLon),
+        nearestAddress(startLat, startLon),
+        nearestAddress(endLat, endLon),
       ]);
 
       const startName = startResult.address || `${startLat.toFixed(4)}, ${startLon.toFixed(4)}`;
@@ -85,7 +89,7 @@ export function useLineNameGeneration() {
     if (startPoint) {
       return `From ${startPoint.name} at ${azimuth}°`;
     } else {
-      const { address } = await getReverseGeocodeAddress(startLat, startLon);
+      const { address } = await nearestAddress(startLat, startLon);
       const startName = address || `${startLat.toFixed(4)}, ${startLon.toFixed(4)}`;
       return `From ${startName} at ${azimuth}°`;
     }
@@ -105,11 +109,11 @@ export function useLineNameGeneration() {
 
     const startName =
       startPoint?.name ||
-      (await getReverseGeocodeAddress(startLat, startLon)).address ||
+      (await nearestAddress(startLat, startLon)).address ||
       `${startLat.toFixed(4)}, ${startLon.toFixed(4)}`;
     const intersectName =
       intersectPoint?.name ||
-      (await getReverseGeocodeAddress(intersectLat, intersectLon)).address ||
+      (await nearestAddress(intersectLat, intersectLon)).address ||
       `${intersectLat.toFixed(4)}, ${intersectLon.toFixed(4)}`;
 
     return `From ${startName} via ${intersectName}`;

@@ -1,9 +1,28 @@
+import type { ProjectRegion } from '@/types/project';
 import { isRecord } from '@/utils/guards';
 import { normalizeName } from '@/utils/names';
-import { searchAddress } from '../geoportail';
+import { searchPlaces } from '../geocoding';
+
+/** Places for the assistant, labelled with enough context to tell same-named ones apart. */
+export async function searchAssistantPlaces(
+  query: string,
+  region: ProjectRegion,
+  signal: AbortSignal
+) {
+  if (region === 'world') {
+    const results = await searchPlaces(query, 'world', { limit: 5, signal });
+    return results.map((place) => ({
+      ...place,
+      main: [place.type ? `${place.main} (${place.type})` : place.main, place.secondary]
+        .filter(Boolean)
+        .join(', '),
+    }));
+  }
+  return searchFrancePlaces(query, signal);
+}
 
 /** Exact municipality matches avoid mistaking an arbitrary POI for a town. */
-export async function searchAssistantPlaces(query: string, signal: AbortSignal) {
+async function searchFrancePlaces(query: string, signal: AbortSignal) {
   try {
     const params = new URLSearchParams({
       nom: query,
@@ -43,5 +62,5 @@ export async function searchAssistantPlaces(query: string, signal: AbortSignal) 
   } catch {
     signal.throwIfAborted();
   }
-  return searchAddress(query, 5, signal);
+  return searchPlaces(query, 'france', { limit: 5, signal });
 }

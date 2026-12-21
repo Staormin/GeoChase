@@ -21,6 +21,8 @@
           prepend-inner-icon="mdi-magnify"
           variant="outlined"
           @click="onInputClick"
+          @keydown.enter.prevent="onEnter"
+          @keydown.esc="showResults = false"
         />
       </div>
     </template>
@@ -30,7 +32,7 @@
         <v-list-item
           v-for="(result, idx) in addressSearchResults"
           :key="idx"
-          @click="onAddressSelect(result.coordinates)"
+          @click="onAddressSelect(result)"
         >
           <template #prepend>
             <v-icon icon="mdi-map-marker" size="small" />
@@ -46,43 +48,65 @@
         </v-list-item>
       </v-list>
     </v-card>
+
+    <v-card v-else-if="searchUnavailable" elevation="24">
+      <v-list-item class="text-sm" prepend-icon="mdi-keyboard-return">
+        {{ $t('search.pressEnterToSearch') }}
+      </v-list-item>
+    </v-card>
   </v-menu>
 </template>
 
 <script lang="ts" setup>
+import type { AddressSearchResult } from '@/services/geoportail';
 import { Feature } from 'ol';
 import { Point } from 'ol/geom';
 import VectorLayer from 'ol/layer/Vector';
-import { fromLonLat } from 'ol/proj';
+import { fromLonLat, toLonLat } from 'ol/proj';
 import VectorSource from 'ol/source/Vector';
-import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style';
+import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style';
 import { onUnmounted, ref, watch } from 'vue';
 import { useMapContext } from '@/composables/mapContext';
-import { type AddressSearchResult, searchAddress } from '@/services/geoportail';
+import { searchPlaces, SearchUnavailableError } from '@/services/geocoding';
+import { useProjectsStore } from '@/stores/projects';
 import { useUIStore } from '@/stores/ui';
 
 const uiStore = useUIStore();
+const projectsStore = useProjectsStore();
 const mapContainer = useMapContext();
 
 const addressSearchResults = ref<AddressSearchResult[]>([]);
 const addressSearchLoading = ref(false);
 const addressSearchInput = ref<string>('');
 const showResults = ref(false);
+/** Photon is down: suggestions wait for Enter, which searches Nominatim instead. */
+const searchUnavailable = ref(false);
 let addressSearchTimeout: ReturnType<typeof setTimeout> | null = null;
 let searchVersion = 0;
+/** The chosen place's name, written into the field: showing it must not search again. */
+let selectedLabel: string | null = null;
 
 let searchMarkerLayer: VectorLayer<VectorSource> | null = null;
 let searchMarkerSource: VectorSource | null = null;
 
-const SEARCH_MARKER_STYLE = new Style({
-  image: new CircleStyle({
-    radius: 8,
-    fill: new Fill({ color: '#ef4444' }),
-    stroke: new Stroke({ color: '#1e293b', width: 2 }),
-  }),
-});
+function searchMarkerStyle(label: string) {
+  return new Style({
+    image: new CircleStyle({
+      radius: 8,
+      fill: new Fill({ color: '#ef4444' }),
+      stroke: new Stroke({ color: '#1e293b', width: 2 }),
+    }),
+    text: new Text({
+      text: label,
+      font: '600 13px Roboto, sans-serif',
+      offsetY: -20,
+      fill: new Fill({ color: '#1e293b' }),
+      stroke: new Stroke({ color: '#ffffff', width: 4 }),
+    }),
+  });
+}
 
-function showSearchMarker(lat: number, lon: number) {
+function showSearchMarker(lat: number, lon: number, label: string) {
   const olMap = mapContainer?.map?.value;
   if (!olMap) {
     return;
@@ -100,8 +124,16 @@ function showSearchMarker(lat: number, lon: number) {
   }
   searchMarkerSource.clear();
   const feature = new Feature({ geometry: new Point(fromLonLat([lon, lat])) });
-  feature.setStyle(SEARCH_MARKER_STYLE);
+  feature.setStyle(searchMarkerStyle(label));
   searchMarkerSource.addFeature(feature);
+}
+
+/** Worldwide search ranks places near the map view first, e.g. among same-named streets. */
+function mapCenter() {
+  const center = mapContainer?.map?.value?.getView().getCenter();
+  if (!center) return undefined;
+  const [lon, lat] = toLonLat(center);
+  return { lat: lat!, lon: lon! };
 }
 
 function clearSearchMarker() {
@@ -122,26 +154,39 @@ async function onAddressSearch(query: string) {
 
   addressSearchResults.value = [];
   showResults.value = false;
+  searchUnavailable.value = false;
+  // A new query, or an emptied field, replaces the place found before.
+  clearSearchMarker();
   if (!query || !query.trim()) {
     addressSearchLoading.value = false;
     return;
   }
 
   addressSearchLoading.value = true;
-  addressSearchTimeout = setTimeout(async () => {
-    try {
-      const results = await searchAddress(query);
-      if (version !== searchVersion) return;
-      addressSearchResults.value = results;
-      showResults.value = results.length > 0;
-    } catch {
-      if (version !== searchVersion) return;
-      uiStore.addToast('Error searching addresses', 'error');
-      showResults.value = false;
-    } finally {
-      if (version === searchVersion) addressSearchLoading.value = false;
+  addressSearchTimeout = setTimeout(() => runSearch(query, version, true), 300);
+}
+
+async function runSearch(query: string, version: number, typing: boolean) {
+  try {
+    const results = await searchPlaces(query, projectsStore.activeRegion, {
+      near: mapCenter(),
+      typing,
+    });
+    if (version !== searchVersion) return;
+    addressSearchResults.value = results;
+    showResults.value = results.length > 0;
+  } catch (error) {
+    if (version !== searchVersion) return;
+    if (error instanceof SearchUnavailableError) {
+      searchUnavailable.value = true;
+      showResults.value = true;
+      return;
     }
-  }, 300);
+    uiStore.addToast('Error searching addresses', 'error');
+    showResults.value = false;
+  } finally {
+    if (version === searchVersion) addressSearchLoading.value = false;
+  }
 }
 
 function onInputClick() {
@@ -150,21 +195,44 @@ function onInputClick() {
   }
 }
 
-function onAddressSelect(coordinates: AddressSearchResult['coordinates']) {
-  if (Number.isFinite(coordinates.lat) && Number.isFinite(coordinates.lon)) {
-    mapContainer.setCenter(coordinates.lat, coordinates.lon, 13);
-    showSearchMarker(coordinates.lat, coordinates.lon);
+/** Shows the chosen place on the map until the next search, and closes the list. */
+function onAddressSelect(result: AddressSearchResult) {
+  const { lat, lon } = result.coordinates;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  showResults.value = false;
+  selectedLabel = result.main;
+  addressSearchInput.value = result.main;
+  mapContainer.setCenter(lat, lon, Math.max(mapContainer.map.value?.getView().getZoom() ?? 0, 15));
+  showSearchMarker(lat, lon, result.main);
+}
+
+function onEnter() {
+  if (searchUnavailable.value && addressSearchInput.value?.trim()) {
+    searchUnavailable.value = false;
+    addressSearchLoading.value = true;
+    void runSearch(addressSearchInput.value, ++searchVersion, false);
+    return;
+  }
+  const first = addressSearchResults.value[0];
+  if (first && (showResults.value || addressSearchInput.value !== selectedLabel)) {
+    onAddressSelect(first);
   }
 }
+
 watch(addressSearchInput, (newVal) => {
+  if (newVal === selectedLabel && newVal !== null) return;
+  selectedLabel = null;
   onAddressSearch(newVal);
 });
 
-watch(showResults, (isShown) => {
-  if (!isShown) {
+// The marker belongs to the project it was searched in.
+watch(
+  () => projectsStore.activeProjectId,
+  () => {
+    addressSearchInput.value = '';
     clearSearchMarker();
   }
-});
+);
 
 onUnmounted(() => {
   searchVersion++;

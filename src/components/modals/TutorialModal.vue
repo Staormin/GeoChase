@@ -871,7 +871,7 @@ const DEFAULT_DATA: Section[] = [
         items: [
           {
             label: 'Nouveau projet',
-            text: 'Crée un espace de travail nommé ; choisissez sa projection à la création.',
+            text: 'Crée un espace de travail nommé ; choisissez à la création son territoire (France ou Monde entier) et sa projection.',
           },
           {
             label: 'Charger un projet',
@@ -891,7 +891,7 @@ const DEFAULT_DATA: Section[] = [
           },
           {
             label: 'Paramètres du projet',
-            text: 'Ouvre le réglage de projection du projet courant.',
+            text: 'Ouvre les réglages du projet courant : territoire et projection.',
           },
           {
             label: 'Enregistrement',

@@ -2,7 +2,13 @@
  * Projects store - Manages project save/load operations
  */
 
-import type { ProjectData, ProjectLayerData, ProjectProjection, ViewData } from '@/types/project';
+import type {
+  ProjectData,
+  ProjectLayerData,
+  ProjectProjection,
+  ProjectRegion,
+  ViewData,
+} from '@/types/project';
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { deleteProjectHistory } from '@/services/historyStorage';
@@ -67,6 +73,8 @@ export const useProjectsStore = defineStore('projects', () => {
     () => activeProject.value?.projection ?? 'mercator'
   );
 
+  const activeRegion = computed<ProjectRegion>(() => activeProject.value?.region ?? 'france');
+
   // Actions
   function loadProjects(): void {
     projects.value = storage.getAllProjects();
@@ -80,7 +88,8 @@ export const useProjectsStore = defineStore('projects', () => {
   function createAndSwitchProject(
     name: string,
     projection: ProjectProjection = 'mercator',
-    data?: ProjectLayerData
+    data?: ProjectLayerData,
+    region: ProjectRegion = 'france'
   ): void {
     // Always generate a fresh identity, including when importing an existing export.
     const newProject = storage.saveProject(
@@ -92,7 +101,8 @@ export const useProjectsStore = defineStore('projects', () => {
         polygons: [],
         notes: [],
       },
-      projection
+      projection,
+      region
     );
 
     // Add to local projects array
@@ -154,6 +164,20 @@ export const useProjectsStore = defineStore('projects', () => {
     saved[index] = { ...saved[index]!, imageMapEnabled: enabled };
     storage.saveProjectsToStorage(saved);
     current.imageMapEnabled = enabled;
+  }
+
+  /** A setting only: it changes the services used, never the project's drawings or history. */
+  function setRegion(region: ProjectRegion): void {
+    const current = activeProject.value;
+    if (!current) return;
+    const saved = storage.getAllProjects();
+    const index = saved.findIndex((p) => p.id === current.id);
+    if (index === -1) return;
+    // Persist first so a storage error leaves the active project untouched.
+    saved[index] = { ...saved[index]!, region, updatedAt: Date.now() };
+    storage.saveProjectsToStorage(saved);
+    const position = projects.value.indexOf(current);
+    if (position !== -1) projects.value[position] = { ...current, region, updatedAt: Date.now() };
   }
 
   function loadActiveProject(): void {
@@ -316,6 +340,7 @@ export const useProjectsStore = defineStore('projects', () => {
     sortedProjects,
     activeProject,
     activeProjection,
+    activeRegion,
 
     // Actions
     loadProjects,
@@ -325,6 +350,7 @@ export const useProjectsStore = defineStore('projects', () => {
     autoSaveActiveProject,
     loadActiveProject,
     setImageMapEnabled,
+    setRegion,
     updateProject,
     deleteProject,
     updateViewData,

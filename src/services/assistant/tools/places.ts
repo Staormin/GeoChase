@@ -59,6 +59,7 @@ export function projectSummary(ctx: ToolContext) {
   return {
     name: ctx.project.name,
     projection: ctx.project.projection ?? 'mercator',
+    region: ctx.project.region ?? 'france',
     selection: ctx.project.selection ?? [],
     recent: ctx.project.recent ?? [],
     points: all.point.slice(-SUMMARY_SIZE.point),
@@ -122,14 +123,18 @@ function createPoints(ctx: ToolContext, input: Record<string, unknown>) {
 export const placeTools: AssistantTool[] = [
   defineTool(
     'search_places',
-    'Geocode a precise place name or address in France. Returns candidates with location_id, label and WGS84 coordinates. Check the label and municipality; ask the user if ambiguous.',
+    'Geocode a precise place name or address. Coverage follows the project region (read_project): france searches IGN addresses and municipalities in France only; world searches OpenStreetMap in every country, so add the town or country to ambiguous names. Returns candidates with location_id, label and WGS84 coordinates. Check the label and municipality; ask the user if ambiguous.',
     { query: str },
     {
       activity: 'search',
       writes: false,
       async run(ctx, input) {
         ctx.budget('geocodes');
-        const results = await searchAssistantPlaces(text(input.query), ctx.signal);
+        const results = await searchAssistantPlaces(
+          text(input.query),
+          ctx.project.region ?? 'france',
+          ctx.signal
+        );
         ctx.signal.throwIfAborted();
         return results
           .filter(

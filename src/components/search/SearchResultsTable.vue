@@ -166,8 +166,13 @@
     <!-- eslint-disable @intlify/vue-i18n/no-raw-text -->
     <div class="text-caption text-disabled">
       {{ $t('search.elevation') }}:
-      <a href="https://geoservices.ign.fr/rgealti" rel="noopener noreferrer" target="_blank">IGN</a>
-      ·
+      <template v-if="projectsStore.activeRegion === 'france'">
+        <a href="https://geoservices.ign.fr/rgealti" rel="noopener noreferrer" target="_blank"
+          >IGN</a
+        >
+        ·
+      </template>
+
       <a
         href="https://open-meteo.com/en/docs/elevation-api"
         rel="noopener noreferrer"
@@ -187,6 +192,9 @@
 <script lang="ts" setup>
 import type { AddressSearchResult } from '@/services/geoportail';
 import { haversineDistance } from '@/services/geoportail';
+import { useProjectsStore } from '@/stores/projects';
+
+const projectsStore = useProjectsStore();
 
 const props = defineProps<{
   filteredResults: AddressSearchResult[];

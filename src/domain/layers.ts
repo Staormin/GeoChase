@@ -11,6 +11,7 @@ import type {
   PolygonElement,
   ProjectLayerData,
   ProjectProjection,
+  ProjectRegion,
   RouteElement,
 } from '@/types/project';
 import { v4 as uuidv4 } from 'uuid';
@@ -482,15 +483,19 @@ function isImportPolygon(value: unknown): value is PolygonElement | LegacyPolygo
   );
 }
 
-/** Validate the project setting before callers replace any active drawings. */
+/** Validate the project settings before callers replace any active drawings. */
 export function parseProjectJSON(json: string): {
   data: ProjectLayerData;
   projection: ProjectProjection;
+  region: ProjectRegion;
 } {
   const value: unknown = JSON.parse(json);
   if (!isRecord(value)) throw new Error('Invalid project format');
   const projection = value.projection === undefined ? 'mercator' : value.projection;
   if (projection !== 'mercator' && projection !== 'geodesic')
     throw new Error('Invalid project projection');
-  return { data: parseLayersJSON(json), projection };
+  // Projects saved before the setting existed all used the French services.
+  const region = value.region === undefined ? 'france' : value.region;
+  if (region !== 'france' && region !== 'world') throw new Error('Invalid project region');
+  return { data: parseLayersJSON(json), projection, region };
 }

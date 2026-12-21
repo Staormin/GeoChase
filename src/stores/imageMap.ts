@@ -43,6 +43,25 @@ export const useImageMapStore = defineStore('imageMap', () => {
     { immediate: true }
   );
 
+  // IGN tiles stop at the French border, so worldwide projects open on Google's map. France
+  // projects return to IGN only from that automatic choice, never from one the user made.
+  let worldBasemap = false;
+  watch(
+    () => [projects.activeProjectId, projects.activeRegion] as const,
+    () => {
+      if (isImageProject.value) return;
+      if (projects.activeRegion === 'world') {
+        if (ui.mapProvider !== 'geoportail') return;
+        ui.mapProvider = 'google-plan';
+        worldBasemap = true;
+      } else if (worldBasemap) {
+        if (ui.mapProvider === 'google-plan') ui.mapProvider = 'geoportail';
+        worldBasemap = false;
+      }
+    },
+    { immediate: true }
+  );
+
   async function apply(value: ImageMap) {
     const id = projects.activeProjectId;
     if (!isImageProject.value) throw new Error('Not an image project');

@@ -71,12 +71,14 @@ import { useI18n } from 'vue-i18n';
 import DistanceField from '@/components/shared/DistanceField.vue';
 import FloatingDialog from '@/components/shared/FloatingDialog.vue';
 import { useDrawingContext } from '@/composables/mapContext';
-import { getReverseGeocodeAddress } from '@/services/address';
+import { reverseGeocode } from '@/services/geocoding';
 import { useLayersStore } from '@/stores/layers';
+import { useProjectsStore } from '@/stores/projects';
 import { useUIStore } from '@/stores/ui';
 
 const uiStore = useUIStore();
 const layersStore = useLayersStore();
+const projectsStore = useProjectsStore();
 const drawing = useDrawingContext();
 const { t } = useI18n();
 
@@ -180,7 +182,7 @@ async function submitForm() {
       name = `${t('common.circle')} ${matchingPoint.name}`;
     } else {
       // Try reverse geocoding
-      const { address } = await getReverseGeocodeAddress(centerLat, centerLon);
+      const { address } = await reverseGeocode(centerLat, centerLon, projectsStore.activeRegion);
       name = address
         ? `${t('common.circle')} ${address}`
         : `${t('common.circle')} ${layersStore.circleCount + 1}`;

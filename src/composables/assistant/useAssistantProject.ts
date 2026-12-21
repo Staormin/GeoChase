@@ -54,6 +54,7 @@ export function useAssistantProject(
     return {
       name: projects.activeProject!.name,
       projection: projects.activeProjection,
+      region: projects.activeRegion,
       selection: selected.value ? [selected.value] : [],
       recent,
       points: snapshot.points,

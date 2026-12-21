@@ -8,7 +8,9 @@
     @close="close"
     @submit="submit"
   >
-    <p class="text-caption mb-4">{{ $t('route.info') }}</p>
+    <p class="text-caption mb-4">
+      {{ $t(projects.activeRegion === 'world' ? 'route.infoWorld' : 'route.info') }}
+    </p>
 
     <v-alert v-if="layers.points.length < 2" class="mb-4" type="info">{{
       $t('route.needPoints')
@@ -116,10 +118,12 @@ import CoordinateSelector from '@/components/shared/CoordinateSelector.vue';
 import { useDrawingContext, useMapContext } from '@/composables/mapContext';
 import { calculateRoute, routeBounds } from '@/services/routing';
 import { useLayersStore } from '@/stores/layers';
+import { useProjectsStore } from '@/stores/projects';
 import { useUIStore } from '@/stores/ui';
 
 const { t } = useI18n();
 const layers = useLayersStore();
+const projects = useProjectsStore();
 const ui = useUIStore();
 const drawing = useDrawingContext();
 const map = useMapContext();
@@ -206,7 +210,8 @@ async function submit() {
       profile.value,
       optimization.value,
       request.signal,
-      waypoints
+      waypoints,
+      projects.activeRegion
     );
     if (request.signal.aborted) return;
     const routeElement: RouteElement = {
@@ -226,10 +231,11 @@ async function submit() {
     ui.addToast(t('route.created'), 'success');
     close();
   } catch (error_) {
+    const world = projects.activeRegion === 'world';
     error.value =
       error_ instanceof Error && error_.message === 'rateLimit'
-        ? t('route.rateLimit')
-        : t('route.failed');
+        ? t(world ? 'route.rateLimitWorld' : 'route.rateLimit')
+        : t(world ? 'route.failedWorld' : 'route.failed');
   } finally {
     window.clearTimeout(timeout);
     busy.value = false;

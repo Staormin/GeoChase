@@ -1,4 +1,6 @@
 export type ProjectProjection = 'mercator' | 'geodesic';
+/** Where a project's places are: decides the address, route and elevation services it uses. */
+export type ProjectRegion = 'france' | 'world';
 
 export interface ViewData {
   topPanelOpen: boolean;
@@ -20,6 +22,7 @@ export interface ProjectData {
   name: string;
   data: ProjectLayerData;
   projection?: ProjectProjection;
+  region?: ProjectRegion;
   viewData?: ViewData;
   imageMapEnabled?: boolean;
   pdfData?: string; // Base64 encoded PDF data

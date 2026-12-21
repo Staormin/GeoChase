@@ -54,6 +54,7 @@ export function useProjectFiles() {
         name: projects.activeProject?.name || 'project',
         data: layers.exportLayers(),
         projection: projects.activeProjection,
+        region: projects.activeRegion,
       })
     );
     const exportFilename = filename('json');
@@ -82,7 +83,7 @@ export function useProjectFiles() {
         const projectId = projects.activeProjectId;
         try {
           const json = await file.text();
-          const { data, projection } = parseProjectJSON(json);
+          const { data, projection, region } = parseProjectJSON(json);
           const imported = JSON.parse(json);
           const assetIds = new Map<string, string>();
           for (const image of data.images ?? []) {
@@ -100,7 +101,7 @@ export function useProjectFiles() {
           if (projectId !== projects.activeProjectId)
             throw new Error('The active project changed during import');
           projects.autoSaveActiveProject(layers.exportLayers());
-          projects.createAndSwitchProject(name, projection, data);
+          projects.createAndSwitchProject(name, projection, data, region);
           noteTooltips.value?.clearAllTooltips();
           layers.loadLayers(data);
           drawing.redrawAllElements();

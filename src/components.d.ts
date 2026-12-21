@@ -53,6 +53,7 @@ declare module 'vue' {
     PrecisionModeIndicator: typeof import('./components/ui/PrecisionModeIndicator.vue')['default']
     ProjectionSelect: typeof import('./components/shared/ProjectionSelect.vue')['default']
     ProjectSettingsModal: typeof import('./components/modals/ProjectSettingsModal.vue')['default']
+    RegionSelect: typeof import('./components/shared/RegionSelect.vue')['default']
     RouteModal: typeof import('./components/modals/RouteModal.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

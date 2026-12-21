@@ -2,6 +2,7 @@
  * Geoportail API service - Integration with IGN Geoportail APIs
  */
 
+import type { ProjectRegion } from '@/types/project';
 import type { Feature, MultiPolygon, Polygon } from 'geojson';
 import { booleanPointInPolygon } from '@turf/turf';
 import { LineString } from 'ol/geom';
@@ -35,13 +36,15 @@ export const OVERPASS_API = import.meta.env.VITE_OVERPASS_URL?.trim() || PUBLIC_
 const ELEVATION_API = 'https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json';
 
 /**
- * Fetch elevation data for coordinates using IGN Géoplateforme
+ * Fetch elevation data for coordinates using IGN Géoplateforme, then Copernicus where IGN has none
  * Handles "entity too large" errors by splitting the payload
  * @param coordinates Array of {lat, lon} coordinate pairs
+ * @param region Worldwide projects skip IGN, which only covers France
  * @returns Map of coordinate strings to elevation values
  */
 export async function fetchElevations(
-  coordinates: Array<{ lat: number; lon: number }>
+  coordinates: Array<{ lat: number; lon: number }>,
+  region: ProjectRegion = 'france'
 ): Promise<Map<string, number>> {
   const elevationMap = new Map<string, number>();
 
@@ -127,7 +130,7 @@ export async function fetchElevations(
   }
 
   // IGN accepts at most 5,000 coordinates per request.
-  for (let start = 0; start < coordinates.length; start += 5000) {
+  for (let start = 0; region === 'france' && start < coordinates.length; start += 5000) {
     await fetchWithRetry(coordinates.slice(start, start + 5000));
   }
 
@@ -165,7 +168,8 @@ export async function fetchElevations(
 }
 
 /**
- * Search for addresses using Geoportail Completion API
+ * Search for addresses in France using Geoportail Completion API
+ * (searchPlaces in ./geocoding picks the service for a project's region)
  * @param query Search query
  * @param limit Maximum number of results to return
  * @returns Array of search results
@@ -599,12 +603,14 @@ function processXmlWays(
  * @param pathPoints Array of lat/lon points defining the path
  * @param searchDistanceKm Maximum distance from the path to search (in km)
  * @param bufferPolygon Optional GeoJSON buffer polygon for precise search boundary (from turf.buffer())
+ * @param region The project's region, which picks the elevation service
  * @returns Array of locations found within the search zone
  */
 export async function searchLocationsNearPath(
   pathPoints: Array<{ lat: number; lon: number }>,
   searchDistanceKm = 1,
-  bufferPolygon?: SearchPolygon | null
+  bufferPolygon?: SearchPolygon | null,
+  region: ProjectRegion = 'france'
 ): Promise<AddressSearchResult[]> {
   if (!pathPoints || pathPoints.length === 0) {
     return [];
@@ -668,7 +674,7 @@ export async function searchLocationsNearPath(
   const resultArray = Array.from(results.values());
   if (resultArray.length > 0) {
     const coordinates = resultArray.map((r) => r.coordinates);
-    const elevationMap = await fetchElevations(coordinates);
+    const elevationMap = await fetchElevations(coordinates, region);
 
     // Add elevation data to results
     for (const result of resultArray) {

@@ -13,7 +13,7 @@ import { defineTool, ids, num, str } from './shared';
 
 async function elevations(ctx: ToolContext, points: LatLon[]) {
   ctx.budget('network');
-  const map = await fetchElevations(points);
+  const map = await fetchElevations(points, ctx.project.region);
   ctx.signal.throwIfAborted();
   return points.map((p) => map.get(`${p.lat.toFixed(6)}_${p.lon.toFixed(6)}`) ?? null);
 }
@@ -174,7 +174,7 @@ export const analysisTools: AssistantTool[] = [
   ),
   defineTool(
     'get_elevations',
-    'Return the ground elevation in meters (IGN) of 1–50 points.',
+    'Return the ground elevation in meters (IGN in France, Copernicus elsewhere) of 1–50 points.',
     { point_ids: ids },
     {
       activity: 'elevation',
@@ -238,7 +238,7 @@ export const analysisTools: AssistantTool[] = [
   ),
   defineTool(
     'create_route',
-    'Compute and prepare an IGN route (France) between two points. Returns real distance and duration.',
+    'Compute and prepare a road route between two points: IGN in a france project, OpenStreetMap worldwide in a world project (see read_project). Returns real distance and duration.',
     {
       start_point_id: str,
       end_point_id: str,
@@ -264,14 +264,19 @@ export const analysisTools: AssistantTool[] = [
             end.coordinates,
             profile,
             optimization,
-            ctx.signal
+            ctx.signal,
+            [],
+            ctx.project.region
           );
         } catch (error) {
           ctx.signal.throwIfAborted();
+          const world = ctx.project.region === 'world';
           throw new Error(
             error instanceof Error && error.message === 'rateLimit'
-              ? 'The IGN route service is busy, try again later'
-              : 'No route found between these points (IGN covers France)',
+              ? 'The route service is busy, try again later'
+              : world
+                ? 'No route found between these points (the server limits very long routes)'
+                : 'No route found between these points (IGN covers France; a world project routes elsewhere)',
             { cause: error }
           );
         }

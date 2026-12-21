@@ -79,7 +79,11 @@
             </label>
           </fieldset>
 
-          <ProjectionSelect v-if="projectKind === 'map' || isRegularizing" v-model="projection" />
+          <template v-if="projectKind === 'map' || isRegularizing">
+            <RegionSelect v-model="region" class="mb-4" />
+            <ProjectionSelect v-model="projection" />
+          </template>
+
           <p v-else class="project-image-next">{{ $t('project.imageNext') }}</p>
         </v-form>
       </v-card-text>
@@ -117,12 +121,13 @@
 <script lang="ts" setup>
 import type { ImageMap } from '@/services/imageMap';
 import type { RecoverySource } from '@/services/projectRecovery';
-import type { ProjectProjection } from '@/types/project';
+import type { ProjectProjection, ProjectRegion } from '@/types/project';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ImageMapModal from '@/components/modals/ImageMapModal.vue';
 import FloatingDialog from '@/components/shared/FloatingDialog.vue';
 import ProjectionSelect from '@/components/shared/ProjectionSelect.vue';
+import RegionSelect from '@/components/shared/RegionSelect.vue';
 import { useDrawingContext, useMapContext } from '@/composables/mapContext';
 import { isLanguageSet } from '@/plugins/i18n';
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from '@/services/geoportail';
@@ -165,6 +170,7 @@ function closeImageSetup() {
 }
 const projectName = ref('');
 const projection = ref<ProjectProjection>('mercator');
+const region = ref<ProjectRegion>('france');
 const recoverySources = ref<RecoverySource[]>([]);
 const selectedRecovery = ref<string | null>(null);
 const needsRecoverySelection = computed(
@@ -178,6 +184,7 @@ function restoreSource(key: string) {
   const source = recoverySources.value.find((item) => item.key === key);
   if (!source) return;
   projection.value = source.projection;
+  region.value = source.region;
   projectName.value = source.name;
   layersStore.loadLayers(source.data);
   if (mapContainer.map.value) drawing.redrawAllElements();
@@ -214,7 +221,10 @@ watch(
 watch(
   // Assigned projects use their own autosave. Do not deeply traverse their layers
   // synchronously for every reference normalized while loading a large project.
-  () => (projectsStore.activeProject ? null : [layersStore.exportLayers(), projection.value]),
+  () =>
+    projectsStore.activeProject
+      ? null
+      : [layersStore.exportLayers(), projection.value, region.value],
   () => {
     if (
       projectsStore.activeProject ||
@@ -223,7 +233,7 @@ watch(
     )
       return;
     try {
-      saveUnassignedWork(layersStore.exportLayers(), projection.value);
+      saveUnassignedWork(layersStore.exportLayers(), projection.value, region.value);
     } catch {
       uiStore.addToast(t('project.errors.saveFailed'), 'error');
     }
@@ -249,6 +259,7 @@ watch(isOpen, (open) => {
   if (!open) {
     projectName.value = '';
     projection.value = 'mercator';
+    region.value = 'france';
     projectKind.value = 'map';
     closeImageSetup();
   }
@@ -281,7 +292,8 @@ async function submitForm(image?: ImageMap) {
       projectsStore.createAndSwitchProject(
         name,
         projection.value,
-        preserveDrawings ? data : undefined
+        preserveDrawings ? data : undefined,
+        region.value
       );
     if (!preserveDrawings) {
       layersStore.clearLayers();

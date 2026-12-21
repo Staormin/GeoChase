@@ -8,6 +8,7 @@ import type {
   PointElement,
   PolygonElement,
   ProjectProjection,
+  ProjectRegion,
   RouteElement,
   VisibilityElementType,
 } from '@/types/project';
@@ -97,6 +98,7 @@ export interface AssistantPlan {
 
 export interface ProjectContext {
   projection?: ProjectProjection;
+  region?: ProjectRegion;
   selection?: AssistantReference[];
   recent?: AssistantReference[];
   name: string;

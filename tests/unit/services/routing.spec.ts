@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseLayersJSON } from '@/domain/layers';
 import { changeProjectProjection } from '@/services/projectProjection';
-import { calculateRoute, isRouteData } from '@/services/routing';
+import { calculateRoute, decodePolyline6, isRouteData } from '@/services/routing';
 
 const route = {
   coordinates: [
@@ -118,4 +118,85 @@ it('encodes intermediate points in their requested order with pipe separators', 
   );
   const params = new URL(fetch.mock.calls[0]![0]).searchParams;
   expect(params.get('intermediates')).toBe('2.1,48.2|2.2,48.3');
+});
+
+describe('worldwide routing', () => {
+  const legs = ['w{idcBgiooXgiBw_W', '_fmdcB_jgpX_|Boh\\'];
+  const trip = { summary: { length: 2.5, time: 1800 }, legs: legs.map((shape) => ({ shape })) };
+  const valhalla = () => vi.fn().mockResolvedValue(Response.json({ trip }));
+
+  it('decodes Valhalla polylines at six decimals into longitude-first pairs', () => {
+    expect(decodePolyline6('_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI')).toEqual([
+      [-120.2, 38.5],
+      [-120.95, 40.7],
+      [-126.453, 43.252],
+    ]);
+    expect(() => decodePolyline6('_izlhA~')).toThrow();
+  });
+
+  it('asks Valhalla for every stop in order and joins the legs without repeating a stop', async () => {
+    const fetch = valhalla();
+    vi.stubGlobal('fetch', fetch);
+    const result = await calculateRoute(
+      { lat: 52.5163, lon: 13.3777 },
+      { lat: 52.52, lon: 13.405 },
+      'car',
+      'fastest',
+      new AbortController().signal,
+      [{ lat: 52.518, lon: 13.39 }],
+      'world'
+    );
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe('https://valhalla1.openstreetmap.de/route');
+    expect(JSON.parse(init.body)).toMatchObject({
+      locations: [
+        { lat: 52.5163, lon: 13.3777 },
+        { lat: 52.518, lon: 13.39 },
+        { lat: 52.52, lon: 13.405 },
+      ],
+      costing: 'auto',
+      costing_options: { auto: { shortest: false } },
+      units: 'kilometers',
+    });
+    expect(result).toEqual({
+      coordinates: [
+        [13.3777, 52.5163],
+        [13.39, 52.518],
+        [13.405, 52.52],
+      ],
+      distance: 2500,
+      duration: 1800,
+      profile: 'car',
+      optimization: 'fastest',
+    });
+  });
+
+  it('walks the shortest path on request and reports failures like the IGN service', async () => {
+    const fetch = valhalla();
+    vi.stubGlobal('fetch', fetch);
+    const signal = new AbortController().signal;
+    const args = [
+      { lat: 52.5163, lon: 13.3777 },
+      { lat: 52.52, lon: 13.405 },
+    ] as const;
+    await calculateRoute(...args, 'pedestrian', 'shortest', signal, [], 'world');
+    expect(JSON.parse(fetch.mock.calls[0]![1].body)).toMatchObject({
+      costing: 'pedestrian',
+      costing_options: { pedestrian: { shortest: true } },
+    });
+    fetch.mockResolvedValueOnce(new Response('', { status: 429 }));
+    await expect(
+      calculateRoute(...args, 'pedestrian', 'shortest', signal, [], 'world')
+    ).rejects.toThrow('rateLimit');
+    fetch.mockResolvedValueOnce(Response.json({ error: 'too far' }, { status: 400 }));
+    await expect(
+      calculateRoute(...args, 'pedestrian', 'shortest', signal, [], 'world')
+    ).rejects.toThrow('failed');
+    fetch.mockResolvedValueOnce(
+      Response.json({ trip: { summary: {}, legs: [{ shape: legs[0] }] } })
+    );
+    await expect(
+      calculateRoute(...args, 'pedestrian', 'shortest', signal, [], 'world')
+    ).rejects.toThrow('failed');
+  });
 });

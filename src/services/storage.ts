@@ -2,7 +2,12 @@
  * Storage service - localStorage management for projects
  */
 
-import type { ProjectData, ProjectLayerData, ProjectProjection } from '@/types/project';
+import type {
+  ProjectData,
+  ProjectLayerData,
+  ProjectProjection,
+  ProjectRegion,
+} from '@/types/project';
 
 import { v4 as uuidv4 } from 'uuid';
 import { parseProjectJSON } from '@/domain/layers';
@@ -42,13 +47,15 @@ export function getProject(index: number): ProjectData | null {
 export function createProject(
   name: string,
   data: ProjectLayerData,
-  projection: ProjectProjection = 'mercator'
+  projection: ProjectProjection = 'mercator',
+  region: ProjectRegion = 'france'
 ): ProjectData {
   return {
     id: uuidv4(),
     name,
     data,
     projection,
+    region,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -60,10 +67,11 @@ export function createProject(
 export function saveProject(
   projectName: string,
   data: ProjectLayerData,
-  projection: ProjectProjection = 'mercator'
+  projection: ProjectProjection = 'mercator',
+  region: ProjectRegion = 'france'
 ): ProjectData {
   const projects = getAllProjects();
-  const newProject = createProject(projectName, data, projection);
+  const newProject = createProject(projectName, data, projection, region);
   projects.push(newProject);
   saveProjectsToStorage(projects);
   return newProject;
@@ -117,6 +125,7 @@ export function exportProjectAsJSON(project: ProjectData): string {
       timestamp: new Date().toISOString(),
       ...project,
       projection: project.projection ?? 'mercator',
+      region: project.region ?? 'france',
     },
     null,
     2

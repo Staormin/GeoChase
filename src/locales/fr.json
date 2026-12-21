@@ -441,6 +441,13 @@
       "changeHint": "Changer de projection recalcule les lignes à partir des distances et azimuts enregistrés, et déplace les points générés. Les points saisis directement par coordonnées restent fixes.",
       "changeError": "Impossible de changer la projection. Vérifiez les constructions dépendantes et les distances le long des lignes."
     },
+    "region": {
+      "label": "Territoire",
+      "france": "France",
+      "world": "Monde entier",
+      "franceHint": "Adresses, communes et itinéraires de l’IGN : les plus précis en France, mais limités à la France.",
+      "worldHint": "Adresses et itinéraires OpenStreetMap, dans tous les pays. Modifiable plus tard dans les paramètres du projet."
+    },
     "startWith": "Commencer avec",
     "geographicStart": "Carte géographique",
     "geographicStartHint": "Fonds de carte en ligne, recherche d’adresses et coordonnées GPS.",
@@ -473,6 +480,7 @@
     "includeTypes": "Inclure les types",
     "noLocationsFound": "Aucun lieu trouvé",
     "noResultsMatch": "Aucun résultat ne correspond à vos filtres",
+    "pressEnterToSearch": "Suggestions indisponibles : appuyez sur Entrée pour rechercher",
     "results": "Résultats",
     "searchDistance": "Distance de recherche"
   },
@@ -889,7 +897,7 @@
       },
       "projectActions": {
         "title": "Actions de projet",
-        "newProject": "Nouveau projet : choisissez une carte géographique ou une image importée, puis donnez un nom au projet.",
+        "newProject": "Nouveau projet : choisissez une carte géographique ou une image importée, nommez votre projet et choisissez son territoire : France (adresses et itinéraires IGN) ou Monde entier (OpenStreetMap).",
         "loadProject": "Charger un projet : Basculez vers un autre projet enregistré depuis la modale",
         "exportJSON": "Exporter JSON : Enregistrez votre projet sous forme de fichier JSON pour sauvegarde",
         "importJSON": "Importer JSON : Chargez un projet depuis un fichier JSON",
@@ -1046,7 +1054,7 @@
         "content": "Les chiffres viennent des calculs de l’application et des services publics (IGN, OpenStreetMap, Wikimedia), pas de l’estimation du modèle.",
         "item1": "La distance au sol et le cap, calculés selon la projection du projet.",
         "item2": "Altitudes de départ, d’arrivée, minimale et maximale, dénivelés, et un point créé au sommet. « Quelle est l’altitude de ces points ? » marche aussi.",
-        "item3": "Un itinéraire IGN avec sa distance et sa durée réelles. Précisez « en voiture » ou « le plus rapide » si besoin.",
+        "item3": "Un itinéraire avec sa distance et sa durée réelles (IGN en France, OpenStreetMap ailleurs). Précisez « en voiture » ou « le plus rapide » si besoin.",
         "item4": "Après avoir collé une photo, l’assistant récupère des photos de ces lieux sur Wikimedia et les compare. Il indique les lieux sans photo disponible et ne conclut jamais sur un lieu qu’il n’a pas vu.",
         "label1": "« Quelle distance et quel cap entre Croisement 1 et Melun ? »",
         "label2": "« Donne le profil d’altitude de cette ligne et place le point le plus haut. »",
@@ -1125,7 +1133,7 @@
       "intro": "Décrivez en langage courant ce que vous voulez sur la carte : l’assistant le réalise avec les outils de GeoChase, sans inventer de coordonnées. Il prépare tout, puis applique la demande d’un seul coup quand il a terminé ; Annuler défait la demande entière.",
       "limits": {
         "item1": "Une demande compte au plus 12 échanges avec le modèle et 36 actions. Pour un travail long, découpez-le en plusieurs messages.",
-        "item2": "Géocodage, itinéraires et altitudes IGN couvrent la France. OpenStreetMap et Wikimedia dépendent des contributions : un lieu peu connu peut manquer.",
+        "item2": "Dans un projet France, géocodage, itinéraires et altitudes viennent de l’IGN et couvrent la France ; un projet Monde entier utilise OpenStreetMap partout. OpenStreetMap et Wikimedia dépendent des contributions : un lieu peu connu peut manquer.",
         "item3": "Chaque demande envoie au fournisseur les éléments du projet (noms, coordonnées, notes). Les images et PDF ne partent que si vous les joignez.",
         "item4": "L’assistant ne fonctionne pas dans un projet image, ni pendant qu’un outil de dessin ou une fenêtre est ouvert : terminez-les d’abord.",
         "label1": "Taille d’une demande",
@@ -1147,7 +1155,7 @@
         "title": "Exemple : caler une image ou un PDF sur la carte"
       },
       "places": {
-        "content": "Écrivez simplement les lieux voulus. Le géocodage couvre la France ; une commune est placée à son centre géographique.",
+        "content": "Écrivez simplement les lieux voulus. Le géocodage couvre le territoire du projet (France ou monde entier) ; une commune est placée à son centre géographique.",
         "item1": "Trois points, un au centre de chaque commune. Si un nom désigne plusieurs communes, l’assistant demande laquelle.",
         "item2": "Pour un fait historique, il cherche d’abord des sources sur le web, distingue tombe, restes et monument, puis joint les sources en note du point créé.",
         "item3": "Il interroge OpenStreetMap autour du point Melun et place les lieux trouvés. Fonctionne aussi avec « dans ce cercle », et pour les fontaines, sommets, châteaux, phares, musées…",
@@ -1457,10 +1465,13 @@
     "calculate": "Calculer et enregistrer",
     "calculating": "Calcul en cours…",
     "info": "Service gratuit IGN • France • Connexion requise. Les coordonnées du départ, des étapes et de l’arrivée sont envoyées à l’IGN.",
+    "infoWorld": "Service gratuit OpenStreetMap (FOSSGIS) • Monde entier • Connexion requise. Les coordonnées du départ, des étapes et de l’arrivée sont envoyées à FOSSGIS.",
     "needPoints": "Ajoutez au moins deux points sur la carte pour calculer un itinéraire.",
     "invalid": "Choisissez tous les points et évitez deux points consécutifs identiques.",
-    "failed": "Impossible de calculer cet itinéraire. Vérifiez votre connexion et la couverture en France, puis réessayez.",
+    "failed": "Impossible de calculer cet itinéraire. Vérifiez votre connexion et la couverture en France (pour un autre pays, choisissez le territoire Monde entier dans les paramètres du projet), puis réessayez.",
+    "failedWorld": "Impossible de calculer cet itinéraire. Vérifiez votre connexion et que les points sont reliés par la route (les très longs trajets sont refusés), puis réessayez.",
     "rateLimit": "Service IGN très sollicité. Réessayez dans quelques secondes.",
+    "rateLimitWorld": "Service d’itinéraire très sollicité. Réessayez dans quelques secondes.",
     "created": "Itinéraire enregistré.",
     "plural": "Itinéraires",
     "hideAll": "Masquer tous les itinéraires",

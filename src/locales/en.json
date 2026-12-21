@@ -441,6 +441,13 @@
       "changeHint": "Changing the projection recalculates lines from their saved distances and bearings, and moves generated points. Points entered directly by coordinates stay fixed.",
       "changeError": "Could not change the projection. Check dependent constructions and distances along lines."
     },
+    "region": {
+      "label": "Region",
+      "france": "France",
+      "world": "Worldwide",
+      "franceHint": "IGN addresses, towns and routes: the most precise in France, but limited to France.",
+      "worldHint": "OpenStreetMap addresses and routes, in every country. You can change this later in the project settings."
+    },
     "startWith": "Start with",
     "geographicStart": "Geographic map",
     "geographicStartHint": "Online basemaps, address search and GPS coordinates.",
@@ -473,6 +480,7 @@
     "includeTypes": "Include Types",
     "noLocationsFound": "No locations found",
     "noResultsMatch": "No results match your filters",
+    "pressEnterToSearch": "Suggestions unavailable: press Enter to search",
     "results": "Results",
     "searchDistance": "Search Distance"
   },
@@ -889,7 +897,7 @@
       },
       "projectActions": {
         "title": "Project Actions",
-        "newProject": "New project: choose a geographic map or an imported image, and name your project.",
+        "newProject": "New project: choose a geographic map or an imported image, name your project and pick its region: France (IGN addresses and routes) or Worldwide (OpenStreetMap).",
         "loadProject": "Load Project: Switch to another saved project from the modal",
         "exportJSON": "Export JSON: Save your project as a JSON file for backup",
         "importJSON": "Import JSON: Load a project from a JSON file",
@@ -1046,7 +1054,7 @@
         "content": "Figures come from the app’s calculations and public services (IGN, OpenStreetMap, Wikimedia), not from the model’s estimate.",
         "item1": "The ground distance and bearing, computed with the project’s projection.",
         "item2": "Start, end, minimum and maximum elevation, ascent and descent, plus a point at the summit. “What is the elevation of these points?” works too.",
-        "item3": "An IGN route with its real distance and duration. Say “by car” or “fastest” if needed.",
+        "item3": "A route with its real distance and duration (IGN in France, OpenStreetMap elsewhere). Say “by car” or “fastest” if needed.",
         "item4": "After you paste a photo, the assistant fetches photos of these places from Wikimedia and compares them. It names the places without a photo and never draws a conclusion about a place it has not seen.",
         "label1": "“What distance and bearing between Crossing 1 and Melun?”",
         "label2": "“Give me the elevation profile of this line and place its highest point.”",
@@ -1125,7 +1133,7 @@
       "intro": "Describe in plain words what you want on the map: the assistant does it with GeoChase’s own tools, without inventing coordinates. It prepares everything, then applies the request in one go when it has finished; Undo reverts the whole request.",
       "limits": {
         "item1": "A request has at most 12 exchanges with the model and 36 actions. Split long work into several messages.",
-        "item2": "IGN geocoding, routes and elevations cover France. OpenStreetMap and Wikimedia depend on contributions: a little-known place may be missing.",
+        "item2": "In a France project, geocoding, routes and elevations come from IGN and cover France; a Worldwide project uses OpenStreetMap everywhere. OpenStreetMap and Wikimedia depend on contributions: a little-known place may be missing.",
         "item3": "Each request sends the project’s elements (names, coordinates, notes) to the provider. Images and PDFs are only sent when you attach them.",
         "item4": "The assistant does not work in an image project, nor while a drawing tool or a dialog is open: finish those first.",
         "label1": "Size of a request",
@@ -1147,7 +1155,7 @@
         "title": "Example: calibrating an image or PDF on the map"
       },
       "places": {
-        "content": "Simply write the places you want. Geocoding covers France; a town is placed at its geographic centre.",
+        "content": "Simply write the places you want. Geocoding covers the project’s region (France or worldwide); a town is placed at its geographic centre.",
         "item1": "Three points, one at the centre of each town. If a name matches several towns, the assistant asks which one.",
         "item2": "For a historical fact, it first searches the web for sources, tells tombs, remains and memorials apart, then attaches the sources as a note on the new point.",
         "item3": "It queries OpenStreetMap around the Melun point and places what it finds. Also works with “inside this circle”, and for fountains, peaks, castles, lighthouses, museums…",
@@ -1457,10 +1465,13 @@
     "calculate": "Calculate and save",
     "calculating": "Calculating…",
     "info": "Free IGN service • France • Internet required. Departure, stop and arrival coordinates are sent to IGN.",
+    "infoWorld": "Free OpenStreetMap service (FOSSGIS) • Worldwide • Internet required. Departure, stop and arrival coordinates are sent to FOSSGIS.",
     "needPoints": "Add at least two points to the map to calculate a route.",
     "invalid": "Select every point and avoid identical consecutive points.",
-    "failed": "Could not calculate this route. Check your connection and coverage in France, then try again.",
+    "failed": "Could not calculate this route. Check your connection and coverage in France (for another country, choose the Worldwide region in the project settings), then try again.",
+    "failedWorld": "Could not calculate this route. Check your connection and that the points are connected by road (very long trips are refused), then try again.",
     "rateLimit": "IGN service is busy. Please try again in a few seconds.",
+    "rateLimitWorld": "The route service is busy. Please try again in a few seconds.",
     "created": "Route saved.",
     "plural": "Routes",
     "hideAll": "Hide all routes",

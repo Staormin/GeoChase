@@ -121,6 +121,7 @@ describe('storage service', () => {
         id: 'test-uuid-123',
         name: 'New Project',
         projection: 'mercator',
+        region: 'france',
         data: mockLayerData,
         createdAt: 1_705_320_000_000,
         updatedAt: 1_705_320_000_000,

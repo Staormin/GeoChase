@@ -79,12 +79,14 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import FloatingDialog from '@/components/shared/FloatingDialog.vue';
 import { useDrawingContext } from '@/composables/mapContext';
-import { getReverseGeocodeAddress } from '@/services/address';
+import { reverseGeocode } from '@/services/geocoding';
 import { useLayersStore } from '@/stores/layers';
+import { useProjectsStore } from '@/stores/projects';
 import { useUIStore } from '@/stores/ui';
 
 const uiStore = useUIStore();
 const layersStore = useLayersStore();
+const projectsStore = useProjectsStore();
 const drawing = useDrawingContext();
 const { t } = useI18n();
 const isSubmitting = ref(false);
@@ -181,7 +183,12 @@ async function submitForm() {
   try {
     let name = form.value.name.trim();
     if (!name) {
-      const { city } = await getReverseGeocodeAddress(lat, lon, controller.signal);
+      const { city } = await reverseGeocode(
+        lat,
+        lon,
+        projectsStore.activeRegion,
+        controller.signal
+      );
       name = city || `${t('common.point')} ${layersStore.pointCount + 1}`;
     }
     // Cancelling or unmounting the dialog must never create a point later.

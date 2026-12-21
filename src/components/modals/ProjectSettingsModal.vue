@@ -4,6 +4,7 @@
       <v-card-title>{{ $t('project.settings') }}</v-card-title>
 
       <v-card-text>
+        <RegionSelect v-model="region" class="mb-4" />
         <ProjectionSelect v-model="projection" />
         <p class="mt-4 text-body-2">{{ $t('project.projection.changeHint') }}</p>
       </v-card-text>
@@ -25,6 +26,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import FloatingDialog from '@/components/shared/FloatingDialog.vue';
 import ProjectionSelect from '@/components/shared/ProjectionSelect.vue';
+import RegionSelect from '@/components/shared/RegionSelect.vue';
 import { useDrawingContext, useNoteTooltipsContext } from '@/composables/mapContext';
 import { changeProjectProjection } from '@/services/projectProjection';
 import { useLayersStore } from '@/stores/layers';
@@ -38,6 +40,7 @@ const drawing = useDrawingContext();
 const tooltips = useNoteTooltipsContext();
 const { t } = useI18n();
 const projection = ref(projects.activeProjection);
+const region = ref(projects.activeRegion);
 const isOpen = computed({
   get: () => ui.isModalOpen('projectSettingsModal'),
   set: (value) => {
@@ -51,6 +54,14 @@ function closeModal() {
 
 function saveSettings() {
   if (!projects.activeProject) return;
+  if (region.value !== projects.activeRegion) {
+    try {
+      projects.setRegion(region.value);
+    } catch {
+      ui.addToast(t('project.errors.saveFailed'), 'error');
+      return;
+    }
+  }
   if (projection.value !== projects.activeProjection) {
     try {
       const data = changeProjectProjection(

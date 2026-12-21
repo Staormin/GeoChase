@@ -845,3 +845,59 @@ describe('images in tool results, place photos and image memory', () => {
     ]);
   });
 });
+
+describe('worldwide projects', () => {
+  const world = () =>
+    createAssistantExecutor(
+      { ...project('mercator'), region: 'world' },
+      settings,
+      new AbortController().signal
+    );
+
+  it('reports the region and geocodes with it', async () => {
+    const { searchAssistantPlaces } = await import('@/services/assistant/geocoding');
+    vi.mocked(searchAssistantPlaces).mockResolvedValue([
+      { main: 'Berlin (city), Germany', coordinates: { lat: 52.52, lon: 13.4 } },
+    ]);
+    const runner = world();
+    expect(runner.project()).toMatchObject({ region: 'world' });
+    expect(run().project()).toMatchObject({ region: 'france' });
+    const [found] = (await runner.execute('search_places', { query: 'Berlin' })) as {
+      label: string;
+    }[];
+    expect(found!.label).toBe('Berlin (city), Germany');
+    expect(searchAssistantPlaces).toHaveBeenCalledWith('Berlin', 'world', expect.any(AbortSignal));
+  });
+
+  it('skips IGN for elevations and routes over OpenStreetMap', async () => {
+    const fetch = vi.fn(async (url: string) =>
+      url.startsWith('https://api.open-meteo.com/')
+        ? Response.json({ elevation: [34, 40] })
+        : Response.json({
+            trip: {
+              summary: { length: 1.5, time: 1200 },
+              legs: [{ shape: 'w{idcBgiooXgiBw_W' }],
+            },
+          })
+    );
+    vi.stubGlobal('fetch', fetch);
+    const runner = world();
+    const elevations = (await runner.execute('get_elevations', { point_ids: ['a', 'b'] })) as {
+      elevation_m: number;
+    }[];
+    expect(elevations.map((e) => e.elevation_m)).toEqual([34, 40]);
+    expect(
+      await runner.execute('create_route', {
+        start_point_id: 'a',
+        end_point_id: 'b',
+        profile: 'car',
+        optimization: 'fastest',
+        name: 'Drive',
+      })
+    ).toMatchObject({ distance_km: 1.5, duration_minutes: 20, status: 'prepared' });
+    expect(fetch.mock.calls.map(([url]) => String(url).split('?', 1)[0])).toEqual([
+      'https://api.open-meteo.com/v1/elevation',
+      'https://valhalla1.openstreetmap.de/route',
+    ]);
+  });
+});
