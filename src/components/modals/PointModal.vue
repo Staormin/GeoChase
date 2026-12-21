@@ -179,6 +179,7 @@ async function submitForm() {
   lookupController = controller;
   isSubmitting.value = true;
   const editingId = isEditing.value ? uiStore.editingElement?.id : undefined;
+  const fromSearchMarker = !editingId && !!uiStore.creatingElement?.fromSearchMarker;
 
   try {
     let name = form.value.name.trim();
@@ -202,6 +203,8 @@ async function submitForm() {
       // Add new point
       drawing.drawPoint(lat, lon, name);
       uiStore.addToast(t('point.created'), 'success');
+      // The point replaces the address search's marker it was placed on.
+      if (fromSearchMarker) uiStore.searchMarker = null;
     }
     closeModal();
     resetForm();

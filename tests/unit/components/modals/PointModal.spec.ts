@@ -72,6 +72,23 @@ describe('PointModal reverse geocoding', () => {
     expect(drawPoint).toHaveBeenCalledExactlyOnceWith(47, 2, 'intersection of line A and B');
   });
 
+  it('clears the address search marker once a point is created on it', async () => {
+    const ui = useUIStore();
+    ui.searchMarker = { lat: 47, lon: 2, label: 'Bourges' };
+    ui.startCreating('point', { lat: 47, lon: 2, name: 'Bourges' });
+    await flushPromises();
+    await clickButton('Add');
+    // Placed elsewhere on the map, the point leaves the marker in place.
+    expect(ui.searchMarker).not.toBeNull();
+
+    ui.startCreating('point', { lat: 47, lon: 2, name: 'Bourges' }, true);
+    ui.openModal('pointModal');
+    await flushPromises();
+    await clickButton('Add');
+    expect(drawPoint).toHaveBeenLastCalledWith(47, 2, 'Bourges');
+    expect(ui.searchMarker).toBeNull();
+  });
+
   it.each([
     { address: null },
     { address: 'Avenue Anatole France, 75007' },

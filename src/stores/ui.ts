@@ -28,6 +28,15 @@ export interface EditingElement {
 export interface CreatingElement {
   type: 'route' | 'circle' | 'lineSegment' | 'point';
   prefill?: { lat: number; lon: number; name?: string };
+  /** A point placed on the address search's marker: creating it clears the search. */
+  fromSearchMarker?: boolean;
+}
+
+/** The place chosen in the address search, marked on the map until the next search. */
+export interface SearchMarker {
+  lat: number;
+  lon: number;
+  label: string;
 }
 
 export interface NavigatingElement {
@@ -116,6 +125,7 @@ export const useUIStore = defineStore('ui', () => {
     name: '',
   });
   const searchBarVisible = ref(false);
+  const searchMarker = ref<SearchMarker | null>(null);
   const bearingsPanel = ref<BearingsPanel>({
     isOpen: false,
     sourcePointId: null,
@@ -278,9 +288,12 @@ export const useUIStore = defineStore('ui', () => {
 
   function startCreating(
     type: 'route' | 'circle' | 'lineSegment' | 'point',
-    prefill?: CreatingElement['prefill']
+    prefill?: CreatingElement['prefill'],
+    fromSearchMarker = false
   ): void {
-    creatingElement.value = { type, prefill };
+    creatingElement.value = fromSearchMarker
+      ? { type, prefill, fromSearchMarker }
+      : { type, prefill };
   }
 
   function stopCreating(): void {
@@ -463,6 +476,7 @@ export const useUIStore = defineStore('ui', () => {
     showTutorial,
     searchAlongPanel,
     freeHandDrawing,
+    searchMarker,
     searchBarVisible,
     bearingsPanel,
     notePreFillElement,

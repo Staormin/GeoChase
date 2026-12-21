@@ -80,6 +80,27 @@ describe('useMapEventHandlers', () => {
       expect(openModalSpy).toHaveBeenCalledWith('pointModal');
     });
 
+    it('places the point exactly on the address search marker when right-clicked on it', () => {
+      // A mock projection: one metre per pixel near the marker.
+      mockMapContainer.map.value.getPixelFromCoordinate = ([x, y]: number[]) => [x, -y];
+      uiStore.searchMarker = { lat: 48.853, lon: 2.3499, label: 'Notre-Dame de Paris' };
+      const startCreatingSpy = vi.spyOn(uiStore, 'startCreating');
+
+      // Within a few pixels of the marker: its exact position and name.
+      mockRightClickHandler(48.85305, 2.34992);
+      expect(startCreatingSpy).toHaveBeenLastCalledWith(
+        'point',
+        { lat: 48.853, lon: 2.3499, name: 'Notre-Dame de Paris' },
+        true
+      );
+      expect(uiStore.creatingElement).toMatchObject({ fromSearchMarker: true });
+
+      // Elsewhere, the clicked position as usual.
+      mockRightClickHandler(48.86, 2.36);
+      expect(startCreatingSpy).toHaveBeenLastCalledWith('point', { lat: 48.86, lon: 2.36 });
+      expect(uiStore.creatingElement).not.toHaveProperty('fromSearchMarker');
+    });
+
     it('should not open point creation while drawing', () => {
       uiStore.startFreeHandDrawing(null, undefined, '');
       const openModalSpy = vi.spyOn(uiStore, 'openModal');

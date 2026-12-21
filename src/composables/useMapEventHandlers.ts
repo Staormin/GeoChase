@@ -4,11 +4,12 @@ import { asArray } from 'ol/color';
 import { LineString, Point, Polygon } from 'ol/geom';
 import Interaction from 'ol/interaction/Interaction';
 import VectorLayer from 'ol/layer/Vector';
+import { fromLonLat } from 'ol/proj';
 import VectorSource from 'ol/source/Vector';
 import { Fill, Icon, Stroke, Style } from 'ol/style';
 import { ref, watch } from 'vue';
 import { themes } from '@/services/themes';
-import { useUIStore } from '@/stores/ui';
+import { type SearchMarker, useUIStore } from '@/stores/ui';
 import { useMapCursor } from './useMapCursor';
 
 export interface MapElementSelection {
@@ -88,6 +89,14 @@ export function useMapEventHandlers(mapContainer: ReturnType<typeof useMap>) {
       map!.addLayer(sidebarHoverLayer);
     }
     let hoveredFeatureId: string | number | undefined;
+    /** Whether a position falls on the address search's marker, a dot 8 px in radius. */
+    function nearSearchMarker(marker: SearchMarker, lat: number, lon: number) {
+      if (typeof map!.getPixelFromCoordinate !== 'function') return false;
+      const a = map!.getPixelFromCoordinate(fromLonLat([marker.lon, marker.lat]));
+      const b = map!.getPixelFromCoordinate(fromLonLat([lon, lat]));
+      if (!a || !b) return false;
+      return Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) <= 14;
+    }
     function elementAt(pixel: number[]) {
       if (!available() || typeof map!.forEachFeatureAtPixel !== 'function') return;
       return map!.forEachFeatureAtPixel(
@@ -226,7 +235,17 @@ export function useMapEventHandlers(mapContainer: ReturnType<typeof useMap>) {
     );
     const unsubscribeRightClick = mapContainer.onMapRightClick((lat, lon) => {
       if (uiStore.gameMode || uiStore.freeHandDrawing.isDrawing) return;
-      uiStore.startCreating('point', { lat, lon });
+      const marker = uiStore.searchMarker;
+      if (marker && nearSearchMarker(marker, lat, lon)) {
+        // On the address search's marker: the point goes exactly on the place found.
+        uiStore.startCreating(
+          'point',
+          { lat: marker.lat, lon: marker.lon, name: marker.label },
+          true
+        );
+      } else {
+        uiStore.startCreating('point', { lat, lon });
+      }
       uiStore.openModal('pointModal');
     });
     return () => {

@@ -126,6 +126,7 @@ function showSearchMarker(lat: number, lon: number, label: string) {
   const feature = new Feature({ geometry: new Point(fromLonLat([lon, lat])) });
   feature.setStyle(searchMarkerStyle(label));
   searchMarkerSource.addFeature(feature);
+  uiStore.searchMarker = { lat, lon, label };
 }
 
 /** Worldwide search ranks places near the map view first, e.g. among same-named streets. */
@@ -144,6 +145,7 @@ function clearSearchMarker() {
   }
   searchMarkerLayer = null;
   searchMarkerSource = null;
+  uiStore.searchMarker = null;
 }
 
 async function onAddressSearch(query: string) {
@@ -231,6 +233,17 @@ watch(
   () => {
     addressSearchInput.value = '';
     clearSearchMarker();
+  }
+);
+
+// A point created on the marker (right-click) replaces it: the marker and the search go.
+watch(
+  () => uiStore.searchMarker,
+  (marker) => {
+    if (marker || !searchMarkerSource) return;
+    clearSearchMarker();
+    selectedLabel = null;
+    addressSearchInput.value = '';
   }
 );
 
