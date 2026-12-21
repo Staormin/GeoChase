@@ -98,6 +98,57 @@ test('releasing in empty space keeps drawing and Escape cancels without creating
   await expect(page.locator('.v-menu .v-list:visible')).toBeVisible();
 });
 
+test('after a drag from a point, typing an azimuth then a distance draws an exact azimuth line', async ({
+  page,
+  blankProject,
+}) => {
+  const [start] = await framePoints(page);
+  await page.mouse.move(start!.x, start!.y);
+  await page.mouse.down();
+  await page.mouse.move(start!.x + 120, start!.y - 40, { steps: 8 });
+  await page.mouse.up();
+  const instructions = page.locator('.navigation-bar');
+  const azimuth = page.getByTestId('cursor-tooltip-azimuth');
+  const distance = page.getByTestId('cursor-tooltip-distance');
+  await expect(instructions).toContainText('Type an azimuth, then Enter (Tab: distance)');
+
+  // Escape drops the value being typed, not the drawing.
+  await page.keyboard.type('12');
+  await expect(azimuth).toHaveText('12▏°');
+  await page.keyboard.press('Escape');
+  await expect(azimuth).not.toContainText('▏');
+  await expect(instructions).toBeVisible();
+
+  // Enter sets the azimuth; Backspace releases it.
+  await page.keyboard.type('45');
+  await page.keyboard.press('Enter');
+  await expect(instructions).toContainText('Azimuth set to 45.00°');
+  await expect(azimuth).toHaveText(/^45\.00° \/ 22[45]\.\d\d° \(locked\)$/);
+  await page.keyboard.press('Backspace');
+  await expect(instructions).not.toContainText('Azimuth set');
+  await page.keyboard.type('45');
+  await page.keyboard.press('Enter');
+  await expect(instructions).toContainText('Type a distance, then Enter, or click');
+
+  await page.keyboard.type('2,5');
+  await expect(distance).toHaveText('2,5▏ km');
+  await page.keyboard.press('Enter');
+  await expect(instructions).toHaveCount(0);
+  await expect.poll(() => storedLines(page)).toHaveLength(1);
+  const [line] = await storedLines(page);
+  expect(line).toMatchObject({
+    mode: 'azimuth',
+    azimuth: 45,
+    distance: 2.5,
+    center: { lat: 48.8566, lon: 2.3522 },
+  });
+  // On the project's Mercator map, a 45° line climbs about as much as it goes east (the
+  // spherical formula here differs from the app's ellipsoid by less than 0.01°).
+  const mercatorY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const east = ((line.endpoint.lon - 2.3522) * Math.PI) / 180;
+  expect(east / (mercatorY(line.endpoint.lat) - mercatorY(48.8566))).toBeCloseTo(1, 3);
+});
+
 test('Escape while dragging cancels and preserves map click behavior', async ({
   page,
   blankProject,
