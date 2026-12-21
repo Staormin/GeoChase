@@ -12,6 +12,20 @@ async function images(page: Page): Promise<ImageElement[]> {
     return activeProject?.data.images ?? [];
   });
 }
+/** Reloads once the undo history is saved: reloading earlier would drop the latest steps. */
+async function reloadWithHistory(page: Page) {
+  await page.evaluate(async () => {
+    const app = document.querySelector('#app') as HTMLElement & {
+      __vue_app__: {
+        config: {
+          globalProperties: { $pinia: { _s: Map<string, { flush: () => Promise<void> }> } };
+        };
+      };
+    };
+    await app.__vue_app__.config.globalProperties.$pinia._s.get('history')!.flush();
+  });
+  await page.reload();
+}
 async function importImage(page: Page, fit = true, count = 1) {
   const chooser = page.waitForEvent('filechooser');
   await page.getByTestId('import-image-btn').click();
@@ -405,71 +419,69 @@ async function zoomOverImage(page: Page) {
   await expect(page.locator('.map-image-selected')).toHaveCount(1);
 }
 
-for (const projection of ['mercator', 'geodesic'] as const) {
-  for (const provider of [
-    'Geoportail (IGN)',
-    'OpenStreetMap',
-    'Google - Plan',
-    'Google - Satellite',
-    'Google - Relief',
-  ]) {
-    test(`image and PDF editing, zoom and persistent history: ${provider}, ${projection}`, async ({
-      page,
-      blankProject,
-    }) => {
-      test.setTimeout(60_000);
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      if (projection === 'geodesic') await selectImageProjection(page, projection);
-      await page.locator('.topbar-provider .v-select__menu-icon').click();
-      await page.getByRole('option', { name: provider, exact: true }).click();
-      await expect(page.locator('.topbar-provider')).toContainText(provider);
-      await importImage(page);
-      const original = (await images(page))[0]!;
-      await zoomOverImage(page);
-      expect((await images(page))[0]).toEqual(original);
-      const resolution = await mapResolution(page);
-      const rotation = page.getByRole('spinbutton', { name: 'Rotation', exact: true });
-      await rotation.fill('23');
-      await expect(page.locator('.map-image-selected')).toHaveCSS('transform', /matrix\(/);
-      expect(await page.locator('.map-image-selected').getAttribute('style')).toContain(
-        'rotate(23deg)'
-      );
-      await rotation.hover();
-      await page.mouse.wheel(0, -120);
-      await expect(rotation).toHaveValue('24');
-      expect(await page.locator('.map-image-selected').getAttribute('style')).toContain(
-        'rotate(24deg)'
-      );
-      expect(await mapResolution(page)).toBe(resolution);
-      await rotation.press('Tab');
-      await expect.poll(async () => (await images(page))[0]!.rotation).toBe(24);
-      await page.getByTestId('undo-btn').click();
-      await expect.poll(async () => (await images(page))[0]!.rotation).toBe(0);
-      await page.getByTestId('redo-btn').click();
-      await expect.poll(async () => (await images(page))[0]!.rotation).toBe(24);
-      // The same physical PDF size must hold for every provider and calculation mode.
-      await page.getByTestId('map-scale').click();
-      await page.getByText('1:1,000,000', { exact: true }).click();
-      await waitForMapIdle(page);
-      await uploadPdf(page, ['/MediaBox [0 0 72 144]']);
-      await expect.poll(() => images(page)).toHaveLength(2);
-      const saved = await images(page);
-      expect(groundSize(saved[1]!).width).toBeCloseTo(25_400, 4);
-      expect(groundSize(saved[1]!).height).toBeCloseTo(50_800, 4);
-      await page.reload();
-      await expect(page.locator('.map-image')).toHaveCount(2);
-      await expect(page.getByTestId('undo-btn')).toBeEnabled();
-      await page.getByTestId('undo-btn').click();
-      await expect.poll(() => images(page)).toHaveLength(1);
-      await expect(page.locator('.map-image')).toHaveCount(1);
-      await page.getByTestId('redo-btn').click();
-      await expect.poll(() => images(page)).toEqual(saved);
-      await expect(page.locator('.map-image img').last()).toBeVisible();
-      await page.getByTestId('toggle-map-background').click();
-      await expect(page.locator('#map')).toHaveClass(/map-background-hidden/);
-      await expect(page.locator('.map-image img').last()).toBeVisible();
-    });
-  }
+// Tiled basemaps only differ by their tile URL (blocked in tests) and IGN's preloading, and
+// overlays always use the view's Web Mercator: one IGN and one non-IGN run cover them, each
+// with one calculation mode (geodesic adds the projection to the saved history).
+for (const [provider, projection] of [
+  ['Geoportail (IGN)', 'mercator'],
+  ['OpenStreetMap', 'geodesic'],
+] as const) {
+  test(`image and PDF editing, zoom and persistent history: ${provider}, ${projection}`, async ({
+    page,
+    blankProject,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    if (projection === 'geodesic') await selectImageProjection(page, projection);
+    await page.locator('.topbar-provider .v-select__menu-icon').click();
+    await page.getByRole('option', { name: provider, exact: true }).click();
+    await expect(page.locator('.topbar-provider')).toContainText(provider);
+    await importImage(page);
+    const original = (await images(page))[0]!;
+    await zoomOverImage(page);
+    expect((await images(page))[0]).toEqual(original);
+    const resolution = await mapResolution(page);
+    const rotation = page.getByRole('spinbutton', { name: 'Rotation', exact: true });
+    await rotation.fill('23');
+    await expect(page.locator('.map-image-selected')).toHaveCSS('transform', /matrix\(/);
+    expect(await page.locator('.map-image-selected').getAttribute('style')).toContain(
+      'rotate(23deg)'
+    );
+    await rotation.hover();
+    await page.mouse.wheel(0, -120);
+    await expect(rotation).toHaveValue('24');
+    expect(await page.locator('.map-image-selected').getAttribute('style')).toContain(
+      'rotate(24deg)'
+    );
+    expect(await mapResolution(page)).toBe(resolution);
+    await rotation.press('Tab');
+    await expect.poll(async () => (await images(page))[0]!.rotation).toBe(24);
+    await page.getByTestId('undo-btn').click();
+    await expect.poll(async () => (await images(page))[0]!.rotation).toBe(0);
+    await page.getByTestId('redo-btn').click();
+    await expect.poll(async () => (await images(page))[0]!.rotation).toBe(24);
+    // The same physical PDF size must hold for every provider and calculation mode.
+    await page.getByTestId('map-scale').click();
+    await page.getByText('1:1,000,000', { exact: true }).click();
+    await waitForMapIdle(page);
+    await uploadPdf(page, ['/MediaBox [0 0 72 144]']);
+    await expect.poll(() => images(page)).toHaveLength(2);
+    const saved = await images(page);
+    expect(groundSize(saved[1]!).width).toBeCloseTo(25_400, 4);
+    expect(groundSize(saved[1]!).height).toBeCloseTo(50_800, 4);
+    await reloadWithHistory(page);
+    await expect(page.locator('.map-image')).toHaveCount(2);
+    await expect(page.getByTestId('undo-btn')).toBeEnabled();
+    await page.getByTestId('undo-btn').click();
+    await expect.poll(() => images(page)).toHaveLength(1);
+    await expect(page.locator('.map-image')).toHaveCount(1);
+    await page.getByTestId('redo-btn').click();
+    await expect.poll(() => images(page)).toEqual(saved);
+    await expect(page.locator('.map-image img').last()).toBeVisible();
+    await page.getByTestId('toggle-map-background').click();
+    await expect(page.locator('#map')).toHaveClass(/map-background-hidden/);
+    await expect(page.locator('.map-image img').last()).toBeVisible();
+  });
 }
 
 for (const ratio of [10, 0.00001]) {
@@ -516,7 +528,7 @@ for (const ratio of [10, 0.00001]) {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(await images(page)).toEqual(saved);
-    await page.reload();
+    await reloadWithHistory(page);
     await expect(page.locator('.map-image')).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Recalibrate', exact: true })).toBeVisible();
     await expect(page.getByTestId('map-scale')).toHaveCount(0);
@@ -595,7 +607,7 @@ test('zoom during dragging, cancellation and project switching preserve separate
   await expect.poll(async () => (await images(page))[0]).toEqual(secondImage);
   await page.getByTestId('undo-btn').click();
   await expect.poll(() => images(page)).toHaveLength(0);
-  await page.reload();
+  await reloadWithHistory(page);
   await expect(page.getByTestId('redo-btn')).toBeEnabled();
   await page.getByTestId('redo-btn').click();
   await expect.poll(async () => (await images(page))[0]).toEqual(secondImage);

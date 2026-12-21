@@ -101,6 +101,7 @@ vi.mock('ol/Map', () => {
             setCenter: vi.fn(),
             fit: vi.fn(),
             animate: vi.fn(),
+            cancelAnimations: vi.fn(),
             on: vi.fn(),
             un: vi.fn(),
             getResolution: vi.fn(function () {
@@ -161,6 +162,7 @@ vi.mock('ol/View', () => {
         setMaxZoom: vi.fn(),
         setCenter: vi.fn(),
         animate: vi.fn(),
+        cancelAnimations: vi.fn(),
         fit: vi.fn(),
         on: vi.fn(),
         un: vi.fn(),

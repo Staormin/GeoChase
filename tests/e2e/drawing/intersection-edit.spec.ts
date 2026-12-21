@@ -83,7 +83,6 @@ async function startEditing(page: Page, lineId = 'editable') {
 for (const projection of ['mercator', 'geodesic'] as const) {
   test(`${projection}: snaps a second line to the endpoint just snapped onto it`, async ({
     page,
-    blankProject,
   }) => {
     await seedReciprocalIntersectionProject(page, projection);
     await startEditing(page);
@@ -124,7 +123,6 @@ for (const projection of ['mercator', 'geodesic'] as const) {
 
   test(`${projection}: previews on the imposed path, snaps, saves and reloads the new endpoint`, async ({
     page,
-    blankProject,
   }) => {
     await seed(page, projection);
     const before = await stored(page);
@@ -161,7 +159,7 @@ for (const projection of ['mercator', 'geodesic'] as const) {
   });
 }
 
-test('Escape and Cancel discard previews without saving', async ({ page, blankProject }) => {
+test('Escape and Cancel discard previews without saving', async ({ page }) => {
   await seed(page);
   const original = await mapState(page);
   const saved = (await stored(page)).lineSegments[0]!.endpoint;
@@ -181,7 +179,6 @@ test('Escape and Cancel discard previews without saving', async ({ page, blankPr
 
 test('clamps behind the intersection to zero and can extend again without moving the imposed point', async ({
   page,
-  blankProject,
 }) => {
   await seed(page);
   await startEditing(page);
@@ -206,7 +203,7 @@ test('clamps behind the intersection to zero and can extend again without moving
 });
 
 for (const mode of ['azimuth', 'intersection', 'parallel'] as const) {
-  test(`snaps to ${mode} lines`, async ({ page, blankProject }) => {
+  test(`snaps to ${mode} lines`, async ({ page }) => {
     await seed(page, 'mercator', mode);
     await startEditing(page);
     const target = (await mapState(page)).targetPixel!;
@@ -222,12 +219,15 @@ for (const mode of ['azimuth', 'intersection', 'parallel'] as const) {
   });
 }
 
-test('explains hover, click, snapping and cancellation in the tutorial', async ({
+test('tutorial explains crossing creation and intersection endpoint editing', async ({
   page,
   blankProject,
 }) => {
   await page.getByRole('button', { name: 'Welcome to GeoChase', exact: true }).click();
   await page.getByRole('tab', { name: 'Drawing Tools', exact: true }).click();
+  const crossing = page.getByTestId('crossing-point-tutorial');
+  await expect(crossing).toContainText('Left-click');
+  await expect(crossing).toContainText('either line are excluded');
   const tutorial = page.getByTestId('intersection-edit-tutorial');
   await expect(tutorial).toContainText('hand cursor');
   await expect(tutorial).toContainText('Click again');
@@ -236,7 +236,7 @@ test('explains hover, click, snapping and cancellation in the tutorial', async (
 });
 
 for (const shape of ['circle', 'polygon'] as const) {
-  test(`snaps to ${shape} edges`, async ({ page, blankProject }) => {
+  test(`snaps to ${shape} edges`, async ({ page }) => {
     await seed(page, 'mercator', 'coordinate', shape);
     await startEditing(page);
     const target = (await mapState(page)).targetPixel!;
@@ -248,7 +248,7 @@ for (const shape of ['circle', 'polygon'] as const) {
   });
 }
 
-test('ignores hidden snap targets', async ({ page, blankProject }) => {
+test('ignores hidden snap targets', async ({ page }) => {
   await seed(page);
   const target = (await mapState(page)).targetPixel!;
   await page.getByRole('button', { name: 'Open notebook', exact: true }).click();
@@ -277,7 +277,6 @@ test('ignores hidden snap targets', async ({ page, blankProject }) => {
 
 test('cancels when opening a modal or activating the ruler, leaving the ruler usable', async ({
   page,
-  blankProject,
 }) => {
   await seed(page);
   const original = (await mapState(page)).endpoint;

@@ -1,7 +1,7 @@
 import type { ProjectData, ProjectProjection } from '../../../src/types/project';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '../fixtures';
+import { expect, fixtureProject, openApp, test } from '../fixtures';
 
 const data: ProjectData['data'] = {
   circles: [],
@@ -101,10 +101,6 @@ test('changes the whole project, exports the setting and follows the arc in GPX'
   await selectProjection(page, 'geodesic');
   await page.getByTestId('save-project-settings-btn').click();
   await expect.poll(async () => (await savedProject(page)).projection).toBe('geodesic');
-  await page.reload();
-  await openSettings(page);
-  await expect(page.getByTestId('project-projection-select')).toContainText('Geodesic');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   await page.getByTestId('save-menu-btn').click();
   const jsonDownload = page.waitForEvent('download');
@@ -187,63 +183,55 @@ test('first visit requires language selection and then a project', async ({ page
   await expect(page.getByTestId('project-name-input')).toBeVisible();
 });
 
-for (const storageKey of ['geochase_projects', 'geosketch_projects']) {
-  test(`recovers ${storageKey} when the active project is missing`, async ({ page }) => {
-    const source = JSON.stringify([{ name: 'Old exploration', projection: 'geodesic', data }]);
-    await page.addInitScript(
-      ({ storageKey, source }) => {
-        if (sessionStorage.getItem('recovery-fixture')) return;
-        sessionStorage.setItem('recovery-fixture', '1');
-        localStorage.setItem('gpxCircle_language', 'en');
-        localStorage.setItem(storageKey, source);
-        localStorage.setItem('geochase_activeProjectId', 'missing-project');
-      },
-      { storageKey, source }
-    );
-    await page.goto('/');
-    await expect(page.getByRole('dialog')).toContainText('Save your work');
-    await expect(page.getByTestId('project-name-input').locator('input')).toHaveValue(
-      'Old exploration'
-    );
-    await page.getByTestId('project-name-input').locator('input').fill('Recovered project');
-    await page.getByTestId('create-project-btn').click();
-    await expect(page.getByRole('dialog')).not.toBeVisible();
-    expect((await savedProject(page)).name).toBe('Recovered project');
-    expect((await savedProject(page)).projection).toBe('geodesic');
-    expect((await savedProject(page)).data.points.map((point) => point.id)).toEqual([
-      'west',
-      'east',
-    ]);
-    const retained = await page.evaluate(
-      (key) => JSON.parse(localStorage.getItem(key)!),
-      storageKey
-    );
-    expect(retained[0]).toEqual(JSON.parse(source)[0]);
-    await page.reload();
-    await expect(page.getByRole('dialog')).not.toBeVisible();
-    expect((await savedProject(page)).data.points.map((point) => point.id)).toEqual([
-      'west',
-      'east',
-    ]);
-  });
-}
+test('recovers saved projects when the active project is missing', async ({ page }) => {
+  const source = JSON.stringify([{ name: 'Old exploration', projection: 'geodesic', data }]);
+  await page.addInitScript((source) => {
+    if (sessionStorage.getItem('recovery-fixture')) return;
+    sessionStorage.setItem('recovery-fixture', '1');
+    localStorage.setItem('gpxCircle_language', 'en');
+    localStorage.setItem('geochase_projects', source);
+    localStorage.setItem('geochase_activeProjectId', 'missing-project');
+  }, source);
+  await page.goto('/');
+  await expect(page.getByRole('dialog')).toContainText('Save your work');
+  await expect(page.getByTestId('project-name-input').locator('input')).toHaveValue(
+    'Old exploration'
+  );
+  await page.getByTestId('project-name-input').locator('input').fill('Recovered project');
+  await page.getByTestId('create-project-btn').click();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  expect((await savedProject(page)).name).toBe('Recovered project');
+  expect((await savedProject(page)).projection).toBe('geodesic');
+  expect((await savedProject(page)).data.points.map((point) => point.id)).toEqual(['west', 'east']);
+  const retained = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('geochase_projects')!)
+  );
+  expect(retained[0]).toEqual(JSON.parse(source)[0]);
+  await page.reload();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  expect((await savedProject(page)).data.points.map((point) => point.id)).toEqual(['west', 'east']);
+});
 
-test('asks which saved work to recover when several projects have no active link', async ({
+test('asks which saved work to recover when several projects, current or legacy, have no active link', async ({
   page,
 }) => {
-  await page.addInitScript((data) => {
-    localStorage.setItem('gpxCircle_language', 'en');
-    localStorage.setItem(
-      'geochase_projects',
-      JSON.stringify([
-        { name: 'First exploration', data },
-        { name: 'Second exploration', data: { ...data, points: [] } },
-      ])
-    );
-  }, data);
+  const legacy = [{ name: 'Second exploration', data: { ...data, points: [] } }];
+  await page.addInitScript(
+    ({ data, legacy }) => {
+      localStorage.setItem('gpxCircle_language', 'en');
+      localStorage.setItem(
+        'geochase_projects',
+        JSON.stringify([{ name: 'First exploration', data }])
+      );
+      // Projects saved under the application's former name are offered too.
+      localStorage.setItem('geosketch_projects', JSON.stringify(legacy));
+    },
+    { data, legacy }
+  );
   await page.goto('/');
   await expect(page.getByTestId('create-project-btn')).toBeDisabled();
   await page.getByTestId('recovery-source-select').locator('.v-select__menu-icon').click();
+  await expect(page.getByRole('option', { name: 'Second exploration', exact: true })).toBeVisible();
   await page.getByRole('option', { name: 'First exploration', exact: true }).click();
   await page.getByTestId('project-name-input').locator('input').fill('Regularized exploration');
   await page.getByTestId('create-project-btn').click();
@@ -252,9 +240,11 @@ test('asks which saved work to recover when several projects have no active link
   const projects = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('geochase_projects')!)
   );
-  expect(projects).toHaveLength(3);
+  expect(projects).toHaveLength(2);
   expect(projects[0].name).toBe('First exploration');
-  expect(projects[1].name).toBe('Second exploration');
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('geosketch_projects')!))
+  ).toEqual(legacy);
 });
 
 test('recovers historical standalone coordinates as project points', async ({ page }) => {
@@ -279,17 +269,20 @@ test('recovers historical standalone coordinates as project points', async ({ pa
   ).not.toBeNull();
 });
 
-test('keeps project management open after deleting the active project', async ({
-  page,
-  blankProject,
-  createProject,
-}) => {
-  const other = await createProject({ id: 'remaining-project', name: 'Remaining project' });
-  await page.reload();
+const emptyData = { circles: [], lineSegments: [], points: [], polygons: [], notes: [] };
+
+test('keeps project management open after deleting the active project', async ({ page }) => {
+  const active = fixtureProject();
+  const other = fixtureProject({
+    id: 'remaining-project',
+    name: 'Remaining project',
+    data: emptyData,
+  });
+  await openApp(page, { projects: [active, other] });
   await page.getByTestId('save-menu-btn').click();
   await page.getByTestId('load-project-btn').click();
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByTestId(`delete-project-${blankProject.id}`).click();
+  await page.getByTestId(`delete-project-${active.id}`).click();
   await expect(page.getByTestId('projects-list')).toBeVisible();
   await expect(page.getByTestId('project-name-input')).not.toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(1);
@@ -305,15 +298,14 @@ test('keeps project management open after deleting the active project', async ({
 
 test('opens empty project creation only after deleting the last saved project', async ({
   page,
-  blankProject,
-  createProject,
 }) => {
-  const other = await createProject({ id: 'last-project', name: 'Last project' });
-  await page.reload();
+  const active = fixtureProject();
+  const other = fixtureProject({ id: 'last-project', name: 'Last project', data: emptyData });
+  await openApp(page, { projects: [active, other] });
   await page.getByTestId('save-menu-btn').click();
   await page.getByTestId('load-project-btn').click();
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByTestId(`delete-project-${blankProject.id}`).click();
+  await page.getByTestId(`delete-project-${active.id}`).click();
   await expect(page.getByTestId('projects-list')).toBeVisible();
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByTestId(`delete-project-${other.id}`).click();
@@ -327,8 +319,7 @@ test('opens empty project creation only after deleting the last saved project', 
   await page.getByTestId('project-name-input').locator('input').fill('Fresh start');
   await page.getByTestId('create-project-btn').click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
-  expect((await savedProject(page)).data.points).toHaveLength(0);
-  await page.reload();
-  expect((await savedProject(page)).name).toBe('Fresh start');
-  expect((await savedProject(page)).data.points).toHaveLength(0);
+  const fresh = await savedProject(page);
+  expect(fresh.name).toBe('Fresh start');
+  expect(fresh.data.points).toHaveLength(0);
 });

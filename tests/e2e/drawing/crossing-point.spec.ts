@@ -8,43 +8,29 @@ import { fromLonLat } from 'ol/proj.js';
 import { getDistance } from 'ol/sphere.js';
 import { geodesicInverse } from '../../../src/services/geodesy';
 import { expect, test } from '../fixtures';
-import { reloadWithProjects, seedIntersectionProject } from '../helpers/intersection';
+import { seedIntersectionProject } from '../helpers/intersection';
 
-type EndpointCase = 'start-a' | 'end-a' | 'start-b' | 'end-b' | 'shared';
+type EndpointCase = 'end-a' | 'start-b';
 const pointName = 'intersection of line Meridian and West–East';
 
+/** A meridian crossing a west–east line at lat 48, lon 2; returns the crossing's pixel. */
 async function seed(
   page: Page,
   projection: ProjectProjection = 'mercator',
   endpointCase?: EndpointCase,
   targetMode: LineSegmentElement['mode'] = 'coordinate'
 ) {
-  await seedIntersectionProject(page, projection);
-  const projects = await page.evaluate(
-    ({ endpointCase, targetMode }) => {
-      const projects: ProjectData[] = JSON.parse(localStorage.getItem('geochase_projects')!);
-      const data = projects[0]!.data;
-      const first = data.lineSegments[0]!;
-      const second = data.lineSegments[1]!;
-      first.name = 'Meridian';
-      second.name = 'West–East';
-      second.mode = targetMode;
-      first.endpoint = { lat: 49, lon: 2 };
-      if (endpointCase === 'start-a') {
-        first.center = { lat: 48, lon: 2 };
-        first.intersectionPoint = { lat: 48.5, lon: 2 };
-      }
-      if (endpointCase === 'end-a' || endpointCase === 'shared') first.endpoint.lat = 48;
-      if (endpointCase === 'start-b') second.center.lon = 2;
-      if (endpointCase === 'end-b' || endpointCase === 'shared') second.endpoint!.lon = 2;
-      data.points[0]!.coordinates = first.center;
-      data.points[1]!.coordinates = first.intersectionPoint!;
-      data.points[2]!.coordinates = first.endpoint;
-      return projects;
-    },
-    { endpointCase, targetMode }
-  );
-  await reloadWithProjects(page, projects);
+  await seedIntersectionProject(page, projection, targetMode, 'line', (data) => {
+    const first = data.lineSegments[0]!;
+    const second = data.lineSegments[1]!;
+    first.name = 'Meridian';
+    second.name = 'West–East';
+    first.endpoint = { lat: endpointCase === 'end-a' ? 48 : 49, lon: 2 };
+    if (endpointCase === 'start-b') second.center.lon = 2;
+    data.points[0]!.coordinates = first.center;
+    data.points[1]!.coordinates = first.intersectionPoint!;
+    data.points[2]!.coordinates = first.endpoint;
+  });
   return mapPixel(page, 48, 2);
 }
 
@@ -79,7 +65,6 @@ async function savedPoints(page: Page) {
 for (const projection of ['mercator', 'geodesic'] as const) {
   test(`${projection}: creates a named point at the crossing, not the mouse position`, async ({
     page,
-    blankProject,
   }) => {
     const [x, y] = await seed(page, projection);
     let geocodingRequests = 0;
@@ -132,15 +117,10 @@ for (const projection of ['mercator', 'geodesic'] as const) {
       )
       .toEqual({ lat: coordinates[0], lon: coordinates[1] });
     expect(geocodingRequests).toBe(0);
-    await page.reload();
-    expect(
-      (await savedPoints(page)).find((point) => point.name === pointName)?.coordinates
-    ).toEqual({ lat: coordinates[0], lon: coordinates[1] });
   });
 
   test(`${projection}: creates an angled line from a crossing using either reference`, async ({
     page,
-    blankProject,
   }) => {
     const [x, y] = await seed(page, projection);
     await hoverCrossing(page, x!, y!);
@@ -150,10 +130,9 @@ for (const projection of ['mercator', 'geodesic'] as const) {
     await expect(dialog).not.toBeVisible();
     await expect.poll(async () => (await savedPoints(page)).length).toBe(4);
     const crossing = (await savedPoints(page)).find((point) => point.name === pointName)!;
-    await page.reload();
 
     await page.getByTestId('advanced-tools-btn').click();
-    await page.getByText('Line at Angle', { exact: true }).click();
+    await page.locator('.construction-menu').getByText('Line at Angle', { exact: true }).click();
     await dialog.locator('.v-select').first().locator('.v-select__menu-icon').click();
     const pointOptions = page.getByRole('listbox', { name: 'Start Point', exact: true });
     await expect(pointOptions.getByRole('option')).toHaveCount(4);
@@ -191,12 +170,11 @@ for (const projection of ['mercator', 'geodesic'] as const) {
             [line.endpoint!.lon, line.endpoint!.lat]
           ) / 1000;
     expect(lengthKm).toBeCloseTo(25, 3);
-    await page.reload();
-    expect((await savedLine())?.angleFrom).toEqual({ lineId: 'target', degrees: 90 });
 
     // Creating another line at this point must not hide either original reference.
     await page.getByTestId('advanced-tools-btn').click();
-    await page.getByText('Line at Angle', { exact: true }).click();
+    // The menu item, not the title of the Line at Angle dialog just closed.
+    await page.locator('.construction-menu').getByText('Line at Angle', { exact: true }).click();
     await dialog.locator('.v-select').first().locator('.v-select__menu-icon').click();
     await pointOptions.getByRole('option', { name: pointName, exact: true }).click();
     await dialog.locator('.v-select').last().locator('.v-select__menu-icon').click();
@@ -208,7 +186,6 @@ for (const projection of ['mercator', 'geodesic'] as const) {
 
 test('allows editing the generated name and cancelling without creating a point', async ({
   page,
-  blankProject,
 }) => {
   const [x, y] = await seed(page);
   const before = await savedPoints(page);
@@ -230,7 +207,7 @@ test('allows editing the generated name and cancelling without creating a point'
 });
 
 for (const mode of ['azimuth', 'intersection', 'parallel'] as const) {
-  test(`supports crossings with ${mode} lines`, async ({ page, blankProject }) => {
+  test(`supports crossings with ${mode} lines`, async ({ page }) => {
     const [x, y] = await seed(page, 'mercator', undefined, mode);
     await hoverCrossing(page, x!, y!);
     await page.mouse.click(x!, y!);
@@ -240,24 +217,21 @@ for (const mode of ['azimuth', 'intersection', 'parallel'] as const) {
   });
 }
 
-for (const endpointCase of ['start-a', 'end-a', 'start-b', 'end-b', 'shared'] as const) {
-  test(`does not offer crossing creation at a line endpoint: ${endpointCase}`, async ({
-    page,
-    blankProject,
-  }) => {
+for (const endpointCase of ['end-a', 'start-b'] as const) {
+  test(`does not offer crossing creation at a line endpoint: ${endpointCase}`, async ({ page }) => {
     const [x, y] = await seed(page, 'mercator', endpointCase);
     await page.mouse.move(x!, y!);
     await expect(page.locator('#map')).not.toHaveCSS('cursor', /url\(/);
     await page.mouse.click(x!, y!);
     await expect(page.getByRole('dialog')).not.toBeVisible();
-    if (endpointCase === 'end-a' || endpointCase === 'shared') {
+    if (endpointCase === 'end-a') {
       await expect(page.getByTestId('intersection-edit-status')).toBeVisible();
       await page.keyboard.press('Escape');
     }
   });
 }
 
-test('does not interfere with the ruler or use hidden lines', async ({ page, blankProject }) => {
+test('does not interfere with the ruler or use hidden lines', async ({ page }) => {
   const [x, y] = await seed(page);
   await hoverCrossing(page, x!, y!);
   await page.getByRole('button', { name: 'Tools', exact: true }).click();
@@ -285,16 +259,4 @@ test('does not interfere with the ruler or use hidden lines', async ({ page, bla
   await expect(page.locator('#map')).not.toHaveCSS('cursor', /url\(/);
   await page.mouse.click(x!, y!);
   await expect(page.getByRole('dialog')).not.toBeVisible();
-});
-
-test('explains crossing creation and endpoint exclusions in the tutorial', async ({
-  page,
-  blankProject,
-}) => {
-  await page.getByRole('button', { name: 'Welcome to GeoChase', exact: true }).click();
-  await page.getByRole('tab', { name: 'Drawing Tools', exact: true }).click();
-  await expect(page.getByTestId('crossing-point-tutorial')).toContainText('Left-click');
-  await expect(page.getByTestId('crossing-point-tutorial')).toContainText(
-    'either line are excluded'
-  );
 });

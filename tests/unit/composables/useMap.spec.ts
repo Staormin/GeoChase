@@ -146,6 +146,7 @@ describe('useMap', () => {
         setCenter: vi.fn(),
         fit: vi.fn(),
         animate: vi.fn(),
+        cancelAnimations: vi.fn(),
         on: vi.fn(),
         un: vi.fn(),
         getResolution: vi.fn(function () {
@@ -223,6 +224,7 @@ describe('useMap', () => {
         setCenter: vi.fn(),
         fit: vi.fn(),
         animate: vi.fn(),
+        cancelAnimations: vi.fn(),
         on: vi.fn(),
         un: vi.fn(),
         getResolution: vi.fn(function () {
@@ -296,6 +298,7 @@ describe('useMap', () => {
         setCenter: vi.fn(),
         fit: vi.fn(),
         animate: vi.fn(),
+        cancelAnimations: vi.fn(),
         on: vi.fn(function (event: string, callback: () => void) {
           if (event === 'change:resolution') {
             resolutionChangeCallback = callback;
@@ -714,6 +717,7 @@ describe('useMap', () => {
         setCenter: vi.fn(),
         fit: vi.fn(),
         animate: vi.fn(),
+        cancelAnimations: vi.fn(),
         on: vi.fn(),
         un: vi.fn(),
         getResolution: vi.fn(() => 100),
@@ -938,6 +942,7 @@ describe('useMap', () => {
         setCenter: vi.fn(),
         fit: vi.fn(),
         animate: vi.fn(),
+        cancelAnimations: vi.fn(),
         on: vi.fn(),
         un: vi.fn(),
         getResolution: vi.fn(() => 100),
@@ -986,6 +991,7 @@ describe('useMap', () => {
         setCenter: vi.fn(),
         fit: vi.fn(),
         animate: vi.fn(),
+        cancelAnimations: vi.fn(),
         on: vi.fn(),
         un: vi.fn(),
         getResolution: vi.fn(() => 100),

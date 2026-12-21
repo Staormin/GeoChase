@@ -2,6 +2,12 @@ import os from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
 
 const cpus = os.availableParallelism?.() ?? os.cpus().length;
+
+/*
+ * The longest specs run first: started last, they would keep the run going after every other
+ * worker has finished.
+ */
+const LONG_SPECS = ['**/ui/history-capacity.spec.ts'];
 const baseURL = process.env.GEOCHASE_TEST_URL || 'http://localhost:3000';
 
 /**
@@ -21,14 +27,23 @@ export default defineConfig({
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
 
-  /* Keep browser and dev-server load bounded, including on high-core machines. */
-  workers: Math.min(4, Math.max(1, cpus - 2)),
+  /*
+   * Each worker drives its own browser, and the run is CPU-bound: beyond cpus - 2 workers,
+   * every test slows down. Six workers already saturate eight cores.
+   */
+  workers: Math.min(6, Math.max(1, cpus - 2)),
 
   /* Reporter to use - 'list' for fast console output, 'html' for detailed reports */
   reporter: process.env.CI ? 'html' : 'list',
 
   /* Multi-step journeys include menu transitions and project reloads. */
   timeout: 30_000,
+
+  /*
+   * Passing assertions return as soon as they hold. The longer limit only covers peaks of the
+   * saturated CPU, such as pdf.js starting its worker while five other browsers are busy.
+   */
+  expect: { timeout: 10_000 },
 
   /* Stop immediately on first failure */
   maxFailures: 1,
@@ -54,7 +69,13 @@ export default defineConfig({
   /* Configure projects for major browsers */
   projects: [
     {
+      name: 'chromium-long',
+      testMatch: LONG_SPECS,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
       name: 'chromium',
+      testIgnore: ['**/deployment.spec.ts', ...LONG_SPECS],
       use: { ...devices['Desktop Chrome'] },
     },
 
@@ -71,11 +92,15 @@ export default defineConfig({
     // },
   ],
 
-  /* Run your local dev server before starting the tests */
+  /*
+   * Tests run against the production bundle: every test opens a fresh browser context with
+   * an empty cache, and the dev server would serve it hundreds of unbundled modules each time.
+   * E2E_DEV_SERVER=1 uses the dev server instead, e.g. to debug with source maps.
+   */
   webServer: {
-    command: 'npm run dev',
+    command: process.env.E2E_DEV_SERVER ? 'npm run dev' : 'npm run test:e2e:serve',
     url: baseURL,
     reuseExistingServer: !process.env.CI,
-    timeout: 120 * 1000, // 2 minutes to start
+    timeout: 180 * 1000, // Building the bundle comes first.
   },
 });

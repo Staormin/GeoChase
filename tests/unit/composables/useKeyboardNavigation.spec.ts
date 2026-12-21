@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import { useKeyboardNavigation } from '@/composables/useKeyboardNavigation';
 import { useLayersStore } from '@/stores/layers';
 import { useUIStore } from '@/stores/ui';
@@ -96,6 +96,52 @@ describe('useKeyboardNavigation', () => {
       keyboardNav.handleKeydown(event);
 
       expect(onFreeHandEscape).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Route Navigation', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mockMapContainer.getZoom = vi.fn(() => 12);
+      layersStore.routes = [
+        {
+          id: 'route-1',
+          name: 'Route',
+          // Longitude first, as GeoJSON.
+          coordinates: [
+            [2.33, 48.85],
+            [2.36, 48.86],
+          ],
+        },
+      ];
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('flies to the start of the route after the sidebar has closed', async () => {
+      uiStore.startNavigating('route', 'route-1');
+      await nextTick();
+      // The map first shifts for the closed sidebar, in a microtask after the DOM update.
+      expect(mockMapContainer.flyTo).not.toHaveBeenCalled();
+      vi.runAllTimers();
+      expect(mockMapContainer.flyTo).toHaveBeenCalledOnce();
+      expect(mockMapContainer.flyTo).toHaveBeenCalledWith(
+        expect.closeTo(48.85),
+        expect.closeTo(2.33),
+        16,
+        { duration: 500 }
+      );
+    });
+
+    it('does not fly when navigation stops before the flight starts', async () => {
+      uiStore.startNavigating('route', 'route-1');
+      await nextTick();
+      uiStore.stopNavigating();
+      await nextTick();
+      vi.runAllTimers();
+      expect(mockMapContainer.flyTo).not.toHaveBeenCalled();
     });
   });
 

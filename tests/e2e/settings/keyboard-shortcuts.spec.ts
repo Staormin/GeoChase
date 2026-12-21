@@ -1,104 +1,18 @@
 import { expect, test } from '../fixtures';
 
+// Escape closing each drawing window is covered by ui/floating-dialog.spec.ts, and Escape leaving
+// navigation or free-hand drawing by ui/navigation-bar.spec.ts.
 test.describe('Keyboard Shortcuts', () => {
-  test.describe('Escape Key', () => {
-    test('should close circle modal with escape key', async ({ page, blankProject }) => {
-      // Open circle modal
-      await page.locator('[data-testid="draw-circle-btn"]').click();
-      await page.waitForTimeout(300);
-
-      // Verify modal is open
-      await expect(page.locator('.v-dialog')).toBeVisible();
-
-      // Press escape
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(300);
-
-      // Modal should be closed
-      await expect(page.locator('.v-dialog')).not.toBeVisible();
-    });
-
-    test('should close point modal with escape key', async ({ page, blankProject }) => {
-      // Open point modal
-      await page.locator('[data-testid="draw-point-btn"]').click();
-      await page.waitForTimeout(300);
-
-      // Verify modal is open
-      await expect(page.locator('.v-dialog')).toBeVisible();
-
-      // Press escape
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(300);
-
-      // Modal should be closed
-      await expect(page.locator('.v-dialog')).not.toBeVisible();
-    });
-
-    test('should close azimuth line modal with escape key', async ({ page, blankProject }) => {
-      // Open azimuth line modal
-      await page.getByTestId('advanced-tools-btn').click();
-      await page.getByText('Azimuth Line', { exact: true }).click();
-      await page.waitForTimeout(300);
-
-      // Verify modal is open
-      await expect(page.locator('.v-dialog')).toBeVisible();
-
-      // Press escape
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(300);
-
-      // Modal should be closed
-      await expect(page.locator('.v-dialog')).not.toBeVisible();
-    });
-
-    test('should close free-hand modal with escape key', async ({ page, blankProject }) => {
-      // Open free-hand modal
-      await page.getByTestId('advanced-tools-btn').click();
-      await page.getByText('Free Hand', { exact: true }).click();
-      await page.waitForTimeout(300);
-
-      // Verify modal is open
-      await expect(page.locator('.v-dialog')).toBeVisible();
-
-      // Press escape
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(300);
-
-      // Modal should be closed
-      await expect(page.locator('.v-dialog')).not.toBeVisible();
-    });
-
-    test('should close angle line modal with escape key', async ({ page, blankProject }) => {
-      // Open angle line modal
-      await page.getByTestId('advanced-tools-btn').click();
-      await page.getByText('Line at Angle', { exact: true }).click();
-      await page.waitForTimeout(300);
-
-      // Verify modal is open
-      await expect(page.locator('.v-dialog')).toBeVisible();
-
-      // Press escape
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(300);
-
-      // Modal should be closed
-      await expect(page.locator('.v-dialog')).not.toBeVisible();
-    });
-  });
-
   test.describe('Enter Key', () => {
     test('should submit circle form with enter key', async ({ page, blankProject }) => {
       // Open circle modal
       await page.locator('[data-testid="draw-circle-btn"]').click();
-      await page.waitForTimeout(300);
 
       const dialog = page.locator('.v-dialog');
 
       // Select coordinate
       await dialog.locator('.v-select').first().click();
-      await page.waitForTimeout(300);
       await page.locator('.v-select__content .v-list-item').first().click();
-      await page.waitForTimeout(300);
 
       // Set radius
       const radiusInput = dialog.locator('input[type="number"]').first();
@@ -107,16 +21,15 @@ test.describe('Keyboard Shortcuts', () => {
 
       // Press enter
       await page.keyboard.press('Enter');
-      await page.waitForTimeout(500);
 
-      // Modal should be closed (form submitted)
+      // The form is submitted: the modal closes and the circle is listed
       await expect(page.locator('.v-dialog')).not.toBeVisible();
+      await expect(page.locator('.layer-item[data-layer-type="circle"]')).toHaveCount(1);
     });
 
     test('should submit point form with enter key', async ({ page, blankProject }) => {
       // Open point modal
       await page.locator('[data-testid="draw-point-btn"]').click();
-      await page.waitForTimeout(300);
 
       // Fill in coordinates
       await page.locator('input[placeholder*="48.8566"]').fill('48.8566, 2.3522');
@@ -124,140 +37,10 @@ test.describe('Keyboard Shortcuts', () => {
 
       // Press enter
       await page.keyboard.press('Enter');
-      await page.waitForTimeout(500);
 
-      // Modal should be closed (form submitted)
+      // The form is submitted: the modal closes and the point joins the fixture's three
       await expect(page.locator('.v-dialog')).not.toBeVisible();
-    });
-  });
-
-  test.describe('Context Menu Navigation', () => {
-    test('should open context menu navigation for circle', async ({ page, blankProject }) => {
-      // Create a circle
-      await page.locator('[data-testid="draw-circle-btn"]').click();
-      await page.waitForTimeout(300);
-      const dialog = page.locator('.v-dialog');
-      await dialog.locator('.v-select').first().click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      await page.waitForTimeout(300);
-      await dialog.locator('input[type="number"]').first().fill('1');
-      await page
-        .locator('button')
-        .filter({ hasText: /Add|Ajouter/i })
-        .click();
-      await page.waitForTimeout(500);
-
-      // Get circle layer item
-      const circleItem = page.locator('.layer-item[data-layer-type="circle"]').first();
-
-      // Open context menu
-      await circleItem.locator('.mdi-dots-vertical').click();
-      await page.waitForTimeout(300);
-
-      // Should have navigate option
-      await expect(
-        page.locator('.v-list-item').filter({ hasText: /Navigate|Naviguer/i })
-      ).toBeVisible();
-    });
-
-    test('should start navigation mode from context menu', async ({ page, blankProject }) => {
-      // Create a circle
-      await page.locator('[data-testid="draw-circle-btn"]').click();
-      await page.waitForTimeout(300);
-      const dialog = page.locator('.v-dialog');
-      await dialog.locator('.v-select').first().click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      await page.waitForTimeout(300);
-      await dialog.locator('input[type="number"]').first().fill('1');
-      await page
-        .locator('button')
-        .filter({ hasText: /Add|Ajouter/i })
-        .click();
-      await page.waitForTimeout(500);
-
-      // Get circle layer item
-      const circleItem = page.locator('.layer-item[data-layer-type="circle"]').first();
-
-      // Open context menu
-      await circleItem.locator('.mdi-dots-vertical').click();
-      await page.waitForTimeout(300);
-
-      // Click navigate
-      await page
-        .locator('.v-list-item')
-        .filter({ hasText: /Navigate|Naviguer/i })
-        .click();
-      await page.waitForTimeout(300);
-
-      // Navigation bar should appear
-      await expect(page.locator('.navigation-bar')).toBeVisible();
-    });
-
-    test('should exit navigation mode with escape key', async ({ page, blankProject }) => {
-      // Create a circle
-      await page.locator('[data-testid="draw-circle-btn"]').click();
-      await page.waitForTimeout(300);
-      const dialog = page.locator('.v-dialog');
-      await dialog.locator('.v-select').first().click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      await page.waitForTimeout(300);
-      await dialog.locator('input[type="number"]').first().fill('1');
-      await page
-        .locator('button')
-        .filter({ hasText: /Add|Ajouter/i })
-        .click();
-      await page.waitForTimeout(500);
-
-      // Get circle layer item
-      const circleItem = page.locator('.layer-item[data-layer-type="circle"]').first();
-
-      // Open context menu and start navigation
-      await circleItem.locator('.mdi-dots-vertical').click();
-      await page.waitForTimeout(300);
-      await page
-        .locator('.v-list-item')
-        .filter({ hasText: /Navigate|Naviguer/i })
-        .click();
-      await page.waitForTimeout(300);
-
-      // Navigation bar should be visible
-      await expect(page.locator('.navigation-bar')).toBeVisible();
-
-      // Press escape to exit navigation mode
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(300);
-
-      // Navigation bar should be hidden
-      await expect(page.locator('.navigation-bar')).not.toBeVisible();
-    });
-  });
-
-  test.describe('Free-Hand Drawing Escape', () => {
-    test('should exit free-hand drawing mode with escape', async ({ page, blankProject }) => {
-      // Open free-hand modal
-      await page.getByTestId('advanced-tools-btn').click();
-      await page.getByText('Free Hand', { exact: true }).click();
-      await page.waitForTimeout(300);
-
-      // Start drawing
-      await page
-        .locator('button')
-        .filter({ hasText: /Start Drawing|Commencer/i })
-        .click();
-      await page.waitForTimeout(300);
-
-      // Modal should be closed (drawing mode started)
-      await expect(page.locator('.v-dialog')).not.toBeVisible();
-
-      // Press escape to cancel drawing mode
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(300);
-
-      // Toast should appear indicating drawing was cancelled or completed
-      // The exact behavior depends on implementation
+      await expect(page.locator('.layer-item[data-layer-type="point"]')).toHaveCount(4);
     });
   });
 });

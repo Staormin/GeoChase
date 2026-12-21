@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import type { LineString } from 'ol/geom';
 import type { Style } from 'ol/style';
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 
 const live = process.env.GEOCHASE_LIVE_ROUTING === '1';
 const geometry = {
@@ -184,7 +184,6 @@ test('route calculation, persistence, visibility, editing and GPX export', async
   const download = await downloadPromise;
   const rendered = await readFile((await download.path())!, 'utf8');
   expect((rendered.match(/<trkpt /g) ?? []).length).toBe(saved.coordinates.length);
-  await page.screenshot({ path: '/tmp/geochase-routing-local.png' });
 });
 
 test('service failure keeps the form and creates no route', async ({ page }) => {
@@ -299,8 +298,8 @@ test('route notes, nearby search along detours and deletion', async ({ page }) =
   await page.getByText('Location Near', { exact: true }).click();
   await expect(page.getByText('Village on the detour', { exact: true })).toBeVisible();
   await expect(page.getByText('Village on the chord', { exact: true })).toHaveCount(0);
-  await page.screenshot({ path: '/tmp/geochase-route-search.png' });
-  await page.reload();
+  // Back to the elements list.
+  await page.locator('.mdi-arrow-left').first().click();
   await expect(row).toBeVisible();
   page.once('dialog', (dialog) => dialog.accept());
   await row.locator('.layer-item-actions button').click();

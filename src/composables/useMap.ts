@@ -32,6 +32,11 @@ interface MapPanelSizes {
   rightPanelWidth?: Readonly<Ref<number>>;
 }
 
+/** Map moves are instant for users who ask their system for reduced motion. */
+function motionDuration(milliseconds: number): number {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : milliseconds;
+}
+
 export function useMap(
   containerId: string,
   uiStore?: ReturnType<typeof useUIStore>,
@@ -85,9 +90,10 @@ export function useMap(
 
       // Create vector layers with renderBuffer for better hit detection
       // renderBuffer extends the rendering area to include features just outside the viewport
+      // They keep OpenLayers' default class name: consecutive layers sharing a class name draw
+      // into one canvas, instead of one full-screen canvas each for the browser to composite.
       circlesLayer.value = new VectorLayer({
         source: circlesSource.value,
-        className: 'circles-layer',
         renderBuffer: 200, // Render features 200px outside viewport for smooth panning
         updateWhileAnimating: true, // Update features during animations for smooth appearance
         updateWhileInteracting: true, // Update features during interactions (pan/zoom)
@@ -95,7 +101,6 @@ export function useMap(
 
       linesLayer.value = new VectorLayer({
         source: linesSource.value,
-        className: 'lines-layer',
         renderBuffer: 200,
         updateWhileAnimating: true,
         updateWhileInteracting: true,
@@ -103,7 +108,6 @@ export function useMap(
 
       routesLayer.value = new VectorLayer({
         source: routesSource.value,
-        className: 'routes-layer',
         renderBuffer: 200,
         updateWhileAnimating: true,
         updateWhileInteracting: true,
@@ -111,7 +115,6 @@ export function useMap(
 
       pointsLayer.value = new VectorLayer({
         source: pointsSource.value,
-        className: 'points-layer',
         renderBuffer: 200, // Important for large icons and labels
         updateWhileAnimating: true,
         updateWhileInteracting: true,
@@ -119,7 +122,6 @@ export function useMap(
 
       polygonsLayer.value = new VectorLayer({
         source: polygonsSource.value,
-        className: 'polygons-layer',
         renderBuffer: 200,
         updateWhileAnimating: true,
         updateWhileInteracting: true,
@@ -407,7 +409,7 @@ export function useMap(
 
       map.value.getView().fit(extent, {
         padding: options?.padding || [50, 50, 50, 50],
-        duration: options?.duration,
+        duration: options?.duration && motionDuration(options.duration),
       });
     }
   };
@@ -422,14 +424,16 @@ export function useMap(
       const view = map.value.getView();
       const currentZoom = view.getZoom();
       const targetZoom = zoom ?? (currentZoom === undefined ? DEFAULT_MAP_ZOOM : currentZoom);
-      const duration = options?.duration || 1500;
+      const duration = motionDuration(options?.duration || 1500);
 
       // Ensure map size is updated before animation
       map.value.updateSize();
 
       const targetCoordinate = fromLonLat([lon, lat]);
 
-      // Use OpenLayers animate for smooth transition
+      // A new flight replaces the one in progress, such as the fit after loading a project:
+      // OpenLayers applies older animations last, so the older target would win.
+      view.cancelAnimations();
       view.animate({
         center: targetCoordinate,
         zoom: targetZoom,
@@ -447,11 +451,12 @@ export function useMap(
       const [[minLat, minLon], [maxLat, maxLon]] = bounds;
       const extent = [...fromLonLat([minLon, minLat]), ...fromLonLat([maxLon, maxLat])];
 
+      map.value.getView().cancelAnimations();
       map.value.getView().fit(extent, {
         padding: options?.padding
           ? [options.padding[0], options.padding[1], options.padding[0], options.padding[1]]
           : [50, 50, 50, 50],
-        duration: options?.duration ? options.duration * 1000 : 1500,
+        duration: motionDuration(options?.duration ? options.duration * 1000 : 1500),
       });
     }
   };
@@ -504,9 +509,10 @@ export function useMap(
       paddingTop = topInset + paddingBottom;
     }
 
+    map.value.getView().cancelAnimations();
     map.value.getView().fit(extent, {
       padding: [paddingTop, paddingRight, paddingBottom, paddingLeft],
-      duration: options?.duration ? options.duration * 1000 : 1500,
+      duration: motionDuration(options?.duration ? options.duration * 1000 : 1500),
     });
   };
 

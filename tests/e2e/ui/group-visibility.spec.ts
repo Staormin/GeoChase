@@ -176,34 +176,25 @@ test('individual toggles, search scopes and ungrouping keep visibility consisten
   await expectMapFeature(page, 'pointsSource', 'point-group-0', true);
 });
 
-for (const { type, source } of sections) {
-  test(`${type}: global category control includes groups and ignores the search filter`, async ({
-    page,
-  }) => {
-    await setup(page);
-    const control = page.locator(`[data-visibility-category="${type}"]`);
-    const id = (suffix: string) => `${type}-${suffix}${type === 'point' ? '-0' : ''}`;
-    await expect(control).toHaveAttribute('aria-pressed', 'true');
-    await page.locator('.layers-search input').fill('outside');
-    await control.click();
-    await expect(control).toHaveAttribute('aria-pressed', 'false');
-    await page.locator('.layers-search input').fill('');
-    for (const suffix of ['outside', 'group', 'other']) {
-      await expectMapFeature(page, source, id(suffix), false);
-    }
-    const other = type === 'point' ? sections[1]! : sections[0]!;
-    await expectMapFeature(
-      page,
-      other.source,
-      `${other.type}-group${other.type === 'point' ? '-0' : ''}`,
-      true
-    );
-    await control.click();
-    for (const suffix of ['outside', 'group', 'other']) {
-      await expectMapFeature(page, source, id(suffix), true);
-    }
-  });
-}
+// Clicking a category control and its Alt shortcut toggle the same targets: the Alt shortcut test
+// below covers every category on the map, this one the control itself.
+test('global category control includes groups and ignores the search filter', async ({ page }) => {
+  await setup(page);
+  const control = page.locator('[data-visibility-category="point"]');
+  await expect(control).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.layers-search input').fill('outside');
+  await control.click();
+  await expect(control).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('.layers-search input').fill('');
+  for (const suffix of ['outside', 'group', 'other']) {
+    await expectMapFeature(page, 'pointsSource', `point-${suffix}-0`, false);
+  }
+  await expectMapFeature(page, 'circlesSource', 'circle-group', true);
+  await control.click();
+  for (const suffix of ['outside', 'group', 'other']) {
+    await expectMapFeature(page, 'pointsSource', `point-${suffix}-0`, true);
+  }
+});
 
 test('map background toggle leaves drawings and the viewport intact on a white background', async ({
   page,
@@ -246,7 +237,6 @@ test('map background toggle leaves drawings and the viewport intact on a white b
   await page.getByRole('combobox', { name: 'Map Provider', exact: true }).press('Enter');
   await page.getByRole('option', { name: 'OpenStreetMap', exact: true }).click();
   await expect.poll(async () => (await state()).layers).toEqual([false, false]);
-  await page.screenshot({ path: '/tmp/geochase-white-background.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   const open = page.getByRole('button', { name: 'Open notebook', exact: true });
   if (await open.isVisible()) await open.click();
@@ -254,7 +244,6 @@ test('map background toggle leaves drawings and the viewport intact on a white b
     .poll(async () => (await page.getByTestId('layers-sidebar').boundingBox())!.x)
     .toBe(0);
   await expect(toggle).toBeInViewport();
-  await page.screenshot({ path: '/tmp/geochase-visibility-mobile.png' });
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await state()).layers).toEqual(before.layers);

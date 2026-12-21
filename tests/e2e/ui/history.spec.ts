@@ -165,6 +165,7 @@ test('moving a line endpoint keeps exact undo and redo through repeated reloads'
   expect(moved.lineSegments[0]!.startPointId).toBe('a');
 
   for (let reload = 0; reload < 2; reload++) {
+    await flushHistory(page);
     await page.reload();
     await expect(row).toBeVisible();
     await flushHistory(page);
@@ -193,6 +194,7 @@ test('moving a line endpoint keeps exact undo and redo through repeated reloads'
     .poll(async () => (await mapState(page)).pointExtents)
     .toEqual(originalMap.pointExtents);
   await expect(page.getByTestId('undo-btn')).toBeDisabled();
+  await flushHistory(page);
   await page.reload();
   await expect(page.getByTestId('redo-btn')).toBeEnabled();
   await page.getByTestId('redo-btn').click();
@@ -290,12 +292,14 @@ test('toolbar and shortcuts restore real map features, save the result and disca
   await expect
     .poll(async () => (await stored(page)).data.points.map((point) => point.name))
     .toContain('New branch');
+  await flushHistory(page);
   await page.reload();
   await expect(page.getByTestId('undo-btn')).toBeEnabled();
   await expect.poll(async () => (await mapState(page)).labels).toContain('New branch');
   await expect(page.getByTestId('redo-btn')).toBeDisabled();
   await page.getByTestId('undo-btn').click();
   await expect.poll(async () => (await mapState(page)).points.length).toBe(3);
+  await flushHistory(page);
   await page.reload();
   await expect(page.getByTestId('redo-btn')).toBeEnabled();
   await page.getByTestId('redo-btn').click();
@@ -418,7 +422,6 @@ test('each project retains its own history and buttons remain accessible on mobi
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('undo-btn')).toBeInViewport();
   await expect(page.getByTestId('redo-btn')).toBeInViewport();
-  await page.screenshot({ path: 'test-results/history-mobile.png' });
 });
 
 test('importing shared element IDs starts visible and preserves the original project visibility', async ({
@@ -451,6 +454,7 @@ test('importing shared element IDs starts visible and preserves the original pro
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByTestId('undo-btn')).toBeEnabled();
   await expect.poll(async () => (await mapState(page)).points).toEqual([]);
+  await flushHistory(page);
   await page.reload();
   await expect(page.getByTestId('undo-btn')).toBeEnabled();
   await expect.poll(async () => (await mapState(page)).points).toEqual([]);
@@ -498,11 +502,11 @@ test('exports contain only the present project while its redo history survives l
     expect(content).not.toContain('history');
     if (format === 'json') expect(JSON.parse(content).data.points).toHaveLength(3);
   }
+  await flushHistory(page);
   await page.reload();
   await expect(page.getByTestId('redo-btn')).toBeEnabled();
   await page.getByTestId('redo-btn').click();
   await expect.poll(async () => (await mapState(page)).labels).toContain('Only in history');
   await expect(page.getByTestId('undo-btn')).toBeEnabled();
   await expect(page.getByTestId('redo-btn')).toBeDisabled();
-  await page.screenshot({ path: 'test-results/history-desktop.png' });
 });

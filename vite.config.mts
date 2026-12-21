@@ -13,7 +13,8 @@ import { VueRouterAutoImports } from 'vue-router/unplugin';
 import VueRouter from 'vue-router/vite';
 
 // https://vitejs.dev/config/
-export default defineConfig({
+// `--mode e2e` builds the production bundle the end-to-end tests run against.
+export default defineConfig(({ mode }) => ({
   // Base public path when served in production. Required for GitHub Pages under a project subpath.
   base: '/GeoChase/',
   plugins: [
@@ -59,20 +60,37 @@ export default defineConfig({
         ],
       },
     }),
-    istanbul({
-      include: 'src/*',
-      exclude: ['node_modules', 'tests'],
-      extension: ['.ts', '.vue'],
-      requireEnv: true, // Only instrument when VITE_COVERAGE=true
-      forceBuildInstrument: true, // Also instrument in build mode
-    }),
+    // Only for coverage runs: the plugin turns source maps on in every build it takes part in.
+    process.env.VITE_COVERAGE === 'true' &&
+      istanbul({
+        include: 'src/*',
+        exclude: ['node_modules', 'tests'],
+        extension: ['.ts', '.vue'],
+        requireEnv: true, // Only instrument when VITE_COVERAGE=true
+        forceBuildInstrument: true, // Also instrument in build mode
+      }),
+    mode === 'e2e' && {
+      // Every test loads the whole app in a fresh browser: compressing the same files for each
+      // test costs more CPU than sending them uncompressed over localhost.
+      name: 'e2e-uncompressed-preview',
+      configurePreviewServer(server) {
+        server.middlewares.use((request, _response, next) => {
+          delete request.headers['accept-encoding'];
+          next();
+        });
+      },
+    },
   ],
   optimizeDeps: {
     exclude: ['vuetify', 'vue-router', 'vue-router/experimental'],
   },
-  define: { 'process.env': {} },
+  define: {
+    'process.env': {},
+    // Keeps the component references the end-to-end tests read the map through.
+    ...(mode === 'e2e' ? { __VUE_PROD_DEVTOOLS__: 'true' } : {}),
+  },
   build: {
-    sourcemap: true,
+    sourcemap: mode !== 'e2e',
   },
   resolve: {
     alias: {
@@ -83,4 +101,4 @@ export default defineConfig({
   server: {
     port: 3000,
   },
-});
+}));

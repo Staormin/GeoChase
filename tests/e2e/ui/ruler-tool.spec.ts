@@ -25,7 +25,10 @@ async function activateRuler(page: Page) {
 }
 
 test.describe('Ruler Tool', () => {
-  test('shows FAB and toggles the toolbar', async ({ page, blankProject }) => {
+  test('the FAB toggles the toolbar and turns into a close button once the ruler is active', async ({
+    page,
+    blankProject,
+  }) => {
     const fab = toolsButton(page);
     await expect(fab).toBeVisible();
     await expect(fab.locator('.mdi-tools')).toBeVisible();
@@ -37,67 +40,16 @@ test.describe('Ruler Tool', () => {
 
     await fab.click();
     await expect(page.locator('.tools-toolbar')).not.toBeVisible();
-  });
 
-  test('activates the ruler and switches the FAB into close mode', async ({
-    page,
-    blankProject,
-  }) => {
     await activateRuler(page);
 
-    // Toolbar closes when a tool is activated
+    // Toolbar closes when a tool is activated, and the FAB shows the close icon
     await expect(page.locator('.tools-toolbar')).not.toBeVisible();
-
-    // FAB now shows the close icon
-    const fab = toolsButton(page);
     await expect(fab.locator('.mdi-close')).toBeVisible();
     await expect(fab.locator('.mdi-tools')).toHaveCount(0);
   });
 
-  test('shows cursor tooltip after the first click and mouse move', async ({
-    page,
-    blankProject,
-  }) => {
-    await activateRuler(page);
-    const { cx, cy } = await mapCenter(page);
-
-    await expect(page.locator('.cursor-tooltip')).not.toBeVisible();
-
-    await page.mouse.click(cx, cy);
-    await page.waitForTimeout(350);
-    await page.mouse.move(cx + 120, cy + 80, { steps: 8 });
-
-    const tooltip = page.locator('.cursor-tooltip');
-    await expect(tooltip).toBeVisible();
-    await expect(tooltip).toContainText('km');
-    await expect(tooltip).toContainText('°');
-  });
-
-  test('second click drops a measurement window and hides the cursor tooltip', async ({
-    page,
-    blankProject,
-  }) => {
-    await activateRuler(page);
-    const { cx, cy } = await mapCenter(page);
-
-    await page.mouse.click(cx, cy);
-    await page.waitForTimeout(350);
-    await page.mouse.move(cx + 120, cy + 80, { steps: 6 });
-    await page.mouse.click(cx + 120, cy + 80);
-    await page.waitForTimeout(350);
-
-    // Cursor tooltip goes away; a permanent measurement window appears instead.
-    await expect(page.locator('.cursor-tooltip')).not.toBeVisible();
-    const measurement = page.locator('.ruler-measurement');
-    await expect(measurement).toHaveCount(1);
-    await expect(measurement).toContainText('km');
-    await expect(measurement).toContainText('°');
-
-    // Ruler is still active — ready for another measurement.
-    await expect(toolsButton(page).locator('.mdi-close')).toBeVisible();
-  });
-
-  test('supports multiple independent measurements, each with its own window', async ({
+  test('each second click drops its own measurement window, several can coexist', async ({
     page,
     blankProject,
   }) => {
@@ -109,6 +61,14 @@ test.describe('Ruler Tool', () => {
     await page.waitForTimeout(350);
     await page.mouse.move(cx - 20, cy - 20, { steps: 4 });
     await page.mouse.click(cx - 20, cy - 20);
+
+    // The second click replaces the cursor tooltip by a permanent measurement window.
+    await expect(page.locator('.cursor-tooltip')).not.toBeVisible();
+    const measurement = page.locator('.ruler-measurement');
+    await expect(measurement).toHaveCount(1);
+    await expect(measurement).toContainText('km');
+    await expect(measurement).toContainText('°');
+    // Two clicks within 250 ms would make an OpenLayers double-click.
     await page.waitForTimeout(350);
 
     // Second measurement
@@ -116,7 +76,6 @@ test.describe('Ruler Tool', () => {
     await page.waitForTimeout(350);
     await page.mouse.move(cx + 180, cy + 140, { steps: 4 });
     await page.mouse.click(cx + 180, cy + 140);
-    await page.waitForTimeout(350);
 
     await expect(page.locator('.ruler-measurement')).toHaveCount(2);
     await expect(toolsButton(page).locator('.mdi-close')).toBeVisible();
@@ -144,11 +103,10 @@ test.describe('Ruler Tool', () => {
     await page.mouse.down();
     await page.mouse.move(cx - 200, cy, { steps: 12 });
     await page.mouse.up();
-    await page.waitForTimeout(400);
 
-    const after = await measurement.boundingBox();
-    if (!after) throw new Error('measurement bounding box unavailable after pan');
-    expect(Math.abs(after.x - before.x)).toBeGreaterThan(50);
+    await expect
+      .poll(async () => Math.abs((await measurement.boundingBox())!.x - before.x))
+      .toBeGreaterThan(50);
     await expect(toolsButton(page).locator('.mdi-close')).toBeVisible();
   });
 
@@ -171,9 +129,14 @@ test.describe('Ruler Tool', () => {
     await expect(page.locator('.ruler-measurement')).toHaveCount(1);
   });
 
-  test('escape exits the ruler and removes all measurements', async ({ page, blankProject }) => {
+  test('the cursor tooltip shows distance and bearing; escape exits and removes all measurements', async ({
+    page,
+    blankProject,
+  }) => {
     await activateRuler(page);
     const { cx, cy } = await mapCenter(page);
+    const tooltip = page.locator('.cursor-tooltip');
+    await expect(tooltip).not.toBeVisible();
 
     // Make one measurement, then start another one we leave in-progress.
     await page.mouse.click(cx - 60, cy);
@@ -182,14 +145,15 @@ test.describe('Ruler Tool', () => {
     await page.mouse.click(cx - 10, cy);
     await page.waitForTimeout(350);
     await page.mouse.click(cx + 40, cy);
-    await page.waitForTimeout(350);
     await page.mouse.move(cx + 100, cy + 40, { steps: 4 });
 
-    await expect(page.locator('.cursor-tooltip')).toBeVisible();
+    // After a first click, the cursor tooltip follows the mouse with distance and bearing.
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText('km');
+    await expect(tooltip).toContainText('°');
     await expect(page.locator('.ruler-measurement')).toHaveCount(1);
 
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
 
     const fab = toolsButton(page);
     await expect(fab.locator('.mdi-tools')).toBeVisible();
@@ -208,7 +172,6 @@ test.describe('Ruler Tool', () => {
     await page.mouse.click(cx, cy);
     await page.waitForTimeout(350);
     await page.mouse.click(cx + 100, cy + 100);
-    await page.waitForTimeout(350);
 
     await expect(toolsButton(page).locator('.mdi-close')).toBeVisible();
     await expect(page.locator('.ruler-measurement')).toHaveCount(1);

@@ -2,7 +2,7 @@ import type { MapContainer } from '../../../src/composables/useMap';
 import type { Page } from '@playwright/test';
 import type { LineString, Point } from 'ol/geom';
 import { geodesicInverse } from '../../../src/services/geodesy';
-import { expect, test } from '../fixtures';
+import { expect, fixtureProject, openApp, test } from '../fixtures';
 
 async function framePoints(page: Page) {
   await expect(page.locator('[data-layer-id="point-1"]')).toBeAttached();
@@ -116,29 +116,19 @@ test('Escape while dragging cancels and preserves map click behavior', async ({
 });
 
 for (const target of ['point', 'line']) {
-  test(`confirming on a ${target} does not also open an element menu`, async ({
-    page,
-    blankProject,
-  }) => {
-    if (target === 'line') {
-      // The current app flushes its state on pagehide; seed the next document instead.
-      await page.addInitScript(() => {
-        if (sessionStorage.getItem('drag-target-seeded')) return;
-        sessionStorage.setItem('drag-target-seeded', '1');
-        const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-        projects[0].data.lineSegments = [
-          {
-            id: 'target-line',
-            name: 'Existing line',
-            mode: 'coordinate',
-            center: { lat: 48.8566, lon: 2.3522 },
-            endpoint: { lat: 52.52, lon: 13.405 },
-          },
-        ];
-        localStorage.setItem('geochase_projects', JSON.stringify(projects));
-      });
-      await page.reload();
-    }
+  test(`confirming on a ${target} does not also open an element menu`, async ({ page }) => {
+    const project = fixtureProject();
+    if (target === 'line')
+      project.data.lineSegments = [
+        {
+          id: 'target-line',
+          name: 'Existing line',
+          mode: 'coordinate',
+          center: { lat: 48.8566, lon: 2.3522 },
+          endpoint: { lat: 52.52, lon: 13.405 },
+        },
+      ];
+    await openApp(page, { projects: [project] });
     const pixels = await framePoints(page);
     const start = pixels[0]!;
     const end =
@@ -182,16 +172,9 @@ for (const target of ['point', 'line']) {
 for (const projection of ['mercator', 'geodesic']) {
   test(`Alt locks a snapped point and saves an intersection line (${projection})`, async ({
     page,
-    blankProject,
   }) => {
-    await page.addInitScript((projection) => {
-      if (sessionStorage.getItem('drag-projection-seeded')) return;
-      sessionStorage.setItem('drag-projection-seeded', '1');
-      const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-      projects[0].projection = projection;
-      localStorage.setItem('geochase_projects', JSON.stringify(projects));
-    }, projection);
-    await page.reload();
+    const project = { ...fixtureProject(), projection };
+    await openApp(page, { projects: [project] });
     const [start, through] = await framePoints(page);
     await page.mouse.move(start!.x, start!.y);
     await page.mouse.down();

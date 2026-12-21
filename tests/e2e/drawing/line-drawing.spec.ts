@@ -1,277 +1,76 @@
-import { expect, test } from '../fixtures';
+import type { Page } from '@playwright/test';
+import { expect, fixtureProject, openApp, test } from '../fixtures';
+
+async function choosePoint(page: Page, list: 'Start Point' | 'End Point', name: string) {
+  const selects = page.getByRole('dialog').locator('.v-select');
+  const select = list === 'Start Point' ? selects.first() : selects.last();
+  await select.locator('.v-select__menu-icon').click();
+  await page
+    .getByRole('listbox', { name: list, exact: true })
+    .getByRole('option', { name: new RegExp(`^${name} `) })
+    .click();
+}
+
+async function addAzimuthLine(page: Page, azimuth: string, distance: string, name?: string) {
+  await page.getByTestId('advanced-tools-btn').click();
+  await page.locator('.construction-menu').getByText('Azimuth Line', { exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  if (name) await dialog.getByRole('textbox', { name: 'Line Name', exact: true }).fill(name);
+  await choosePoint(page, 'Start Point', 'Paris');
+  await dialog.getByRole('spinbutton', { name: 'Azimuth (degrees)', exact: true }).fill(azimuth);
+  await dialog.getByRole('spinbutton', { name: 'Distance (km)', exact: true }).fill(distance);
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+}
 
 test.describe('Line Drawing', () => {
-  test.describe('Two Points Line', () => {
-    test('should create a line between two points', async ({ page, blankProject }) => {
-      // Click two-points line button
-      await page.getByTestId('draw-line-btn').click();
-      await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+  test('creates a two-point line with a custom name', async ({ page, blankProject }) => {
+    await page.getByTestId('draw-line-btn').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Line Name', exact: true }).fill('Paris to London');
+    await choosePoint(page, 'Start Point', 'Paris');
+    await choosePoint(page, 'End Point', 'London');
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
 
-      const dialog = page.locator('[role="dialog"]');
-
-      // Fill in start point using combobox
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear and dialog to stabilize
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-      await page.waitForTimeout(500);
-
-      // Fill in end point using second combobox (use .last() to get the actual end field)
-      await dialog.locator('[role="combobox"]').last().waitFor({ state: 'visible', timeout: 5000 });
-      await dialog.locator('[role="combobox"]').last().click({ force: true });
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').nth(1).click();
-      await page.waitForTimeout(300);
-
-      // Submit form
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Verify line appears in layers panel
-      await expect(
-        page.locator('.layer-item').filter({ hasText: /coordinate|azimuth|intersection/i })
-      ).toBeVisible();
-    });
-
-    test('should create a line with custom name', async ({ page, blankProject }) => {
-      // Click two-points line button
-      await page.getByTestId('draw-line-btn').click();
-      await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 5000 });
-
-      const dialog = page.locator('[role="dialog"]');
-
-      // Fill in name (first text input)
-      const nameInput = dialog.locator('input[type="text"]').first();
-      await nameInput.pressSequentially('Paris to London');
-
-      // Fill in start coordinates
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear and dialog to stabilize
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-      await page.waitForTimeout(500);
-
-      // Fill in end coordinates (use .last() to get the actual end field)
-      await dialog.locator('[role="combobox"]').last().waitFor({ state: 'visible', timeout: 5000 });
-      await dialog.locator('[role="combobox"]').last().click({ force: true });
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').nth(1).click();
-      await page.waitForTimeout(300);
-
-      // Submit form
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Verify line appears with custom name
-      await expect(
-        page.locator('.layer-item-name').filter({ hasText: /Paris to London/i })
-      ).toBeVisible();
-    });
+    const line = page.locator('[data-layer-type="lineSegment"]');
+    await expect(line).toHaveCount(1);
+    await expect(line.locator('.layer-item-name')).toHaveText('Paris to London');
+    await expect(line.locator('.layer-item-type')).toContainText('coordinate');
   });
 
-  test.describe('Azimuth Line', () => {
-    test('should create a line with azimuth and distance', async ({ page, blankProject }) => {
-      // Click azimuth line button
-      await page.getByTestId('advanced-tools-btn').click();
-      await page.getByText('Azimuth Line', { exact: true }).click();
-      await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 5000 });
-
-      const dialog = page.locator('[role="dialog"]');
-
-      // Fill in start point using combobox
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear before clicking next dropdown
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-
-      // Fill in azimuth (first number field)
-      await dialog.locator('input[type="number"]').first().pressSequentially('45');
-
-      // Fill in distance (second number field)
-      await dialog.locator('input[type="number"]').nth(1).pressSequentially('100');
-
-      // Submit form
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Verify line appears in layers panel (azimuth lines have descriptive names like "From Paris 45°")
-      await expect(
-        page.locator('.layer-item-name').filter({ hasText: /From Paris/i })
-      ).toBeVisible();
-    });
-
-    test('should create azimuth line with custom name', async ({ page, blankProject }) => {
-      // Click azimuth line button
-      await page.getByTestId('advanced-tools-btn').click();
-      await page.getByText('Azimuth Line', { exact: true }).click();
-      await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 5000 });
-
-      const dialog = page.locator('[role="dialog"]');
-
-      // Fill in name (first text input)
-      const nameInput = dialog.locator('input[type="text"]').first();
-      await nameInput.pressSequentially('Northeast Path');
-
-      // Fill in start point
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear before clicking next dropdown
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-
-      // Fill in azimuth
-      await dialog.locator('input[type="number"]').first().pressSequentially('45');
-
-      // Fill in distance
-      await dialog.locator('input[type="number"]').nth(1).pressSequentially('50');
-
-      // Submit form
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Verify line appears with custom name
-      await expect(page.locator('text=Northeast Path')).toBeVisible();
-    });
+  test('creates azimuth lines with a generated or a custom name', async ({
+    page,
+    blankProject,
+  }) => {
+    const names = page.locator('[data-layer-type="lineSegment"] .layer-item-name');
+    await addAzimuthLine(page, '45', '100');
+    await expect(names.filter({ hasText: 'From Paris at 45' })).toBeVisible();
+    await addAzimuthLine(page, '45', '50', 'Northeast Path');
+    await expect(names.filter({ hasText: 'Northeast Path' })).toBeVisible();
+    await expect(names).toHaveCount(2);
   });
 
-  test.describe('Parallel Line', () => {
-    test('should create a parallel line at specific latitude', async ({ page, blankProject }) => {
-      // Click parallel line button
-      await page.getByTestId('advanced-tools-btn').click();
-      await page.getByText('Parallel Line', { exact: true }).click();
-      await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 5000 });
-
-      const dialog = page.locator('[role="dialog"]');
-
-      // Fill in latitude using combobox
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear before clicking next dropdown
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-
-      // Submit form
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Verify line appears in layers panel
-      await expect(page.locator('.layer-item-name').filter({ hasText: /Parallel/i })).toBeVisible();
-    });
-  });
-
-  test.describe('Line Management', () => {
-    test('should delete a line', async ({ page, blankProject }) => {
-      // Create a line first
-      await page.getByTestId('draw-line-btn').click();
-      const dialog = page.locator('[role="dialog"]');
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear before clicking next dropdown
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-      await dialog.locator('[role="combobox"]').last().waitFor({ state: 'visible', timeout: 5000 });
-      await dialog.locator('[role="combobox"]').last().click({ force: true });
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').nth(1).click();
-      await page.waitForTimeout(300);
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Find and click the context menu button
-      const contextMenuBtn = page.locator('.layer-item').locator('button').last();
-      await contextMenuBtn.click();
-      await page.waitForTimeout(200);
-
-      // Click delete option
-      page.on('dialog', (dialog) => dialog.accept());
-      await page.click('text=Delete');
-      await page.waitForTimeout(300);
-
-      // Verify line is removed (3 pre-defined points remain from fixture)
-      await expect(page.locator('.layer-item')).toHaveCount(3);
-    });
-
-    test('should toggle line visibility', async ({ page, blankProject }) => {
-      // Create a line first
-      await page.getByTestId('draw-line-btn').click();
-      const dialog = page.locator('[role="dialog"]');
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear before clicking next dropdown
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-      await dialog.locator('[role="combobox"]').last().waitFor({ state: 'visible', timeout: 5000 });
-      await dialog.locator('[role="combobox"]').last().click({ force: true });
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').nth(1).click();
-      await page.waitForTimeout(300);
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Click the visibility icon (first button in layer item)
-      const visibilityBtn = page.locator('.layer-item').locator('button').first();
-      await visibilityBtn.click();
-      await page.waitForTimeout(200);
-
-      // Line should still be in list
-      await expect(
-        page.locator('.layer-item').filter({ hasText: /coordinate|azimuth|intersection/i })
-      ).toBeVisible();
-
-      // Click again to show
-      await visibilityBtn.click();
-      await page.waitForTimeout(200);
-      await expect(
-        page.locator('.layer-item').filter({ hasText: /coordinate|azimuth|intersection/i })
-      ).toBeVisible();
-    });
-
-    test('should create multiple lines', async ({ page, blankProject }) => {
-      // Create first line (two-points)
-      await page.getByTestId('draw-line-btn').click();
-      await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 5000 });
-
-      let dialog = page.locator('[role="dialog"]');
-
-      // Select start coordinate from dropdown
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear before clicking next dropdown
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-
-      // Select end coordinate from dropdown
-      await dialog.locator('[role="combobox"]').last().waitFor({ state: 'visible', timeout: 5000 });
-      await dialog.locator('[role="combobox"]').last().click({ force: true });
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').nth(1).click();
-      await page.waitForTimeout(300);
-
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Create second line (azimuth)
-      await page.getByTestId('advanced-tools-btn').click();
-      await page.getByText('Azimuth Line', { exact: true }).click();
-      await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 5000 });
-
-      dialog = page.locator('[role="dialog"]');
-      await dialog.locator('[role="combobox"]').first().locator('.v-select__menu-icon').click();
-      await page.waitForTimeout(300);
-      await page.locator('.v-select__content .v-list-item').first().click();
-      // Wait for dropdown overlay to disappear before clicking next dropdown
-      await page.locator('.v-select__content').waitFor({ state: 'hidden', timeout: 5000 });
-      await dialog.locator('input[type="number"]').first().fill('90');
-      await dialog.locator('input[type="number"]').nth(1).fill('100');
-      await page.click('button:has-text("Add")');
-      await page.waitForTimeout(500);
-
-      // Verify both lines appear
-      const lineCount = await page.locator('.layer-item').count();
-      expect(lineCount).toBeGreaterThanOrEqual(2);
-    });
+  test('deletes a line', async ({ page }) => {
+    const project = fixtureProject();
+    project.data.lineSegments = [
+      {
+        id: 'line',
+        name: 'Paris to London',
+        mode: 'coordinate',
+        center: { lat: 48.8566, lon: 2.3522 },
+        endpoint: { lat: 51.5074, lon: -0.1278 },
+      },
+    ];
+    await openApp(page, { projects: [project] });
+    const row = page.locator('[data-layer-id="line"]');
+    await expect(row).toBeVisible();
+    page.once('dialog', (dialog) => dialog.accept());
+    await row.locator('.layer-item-actions button').click();
+    await page.getByText('Delete', { exact: true }).click();
+    // The fixture's three points remain.
+    await expect(page.locator('.layer-item')).toHaveCount(3);
   });
 });

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 
 test('changes a drawing color, cancels safely and remembers choices after reload', async ({
   page,

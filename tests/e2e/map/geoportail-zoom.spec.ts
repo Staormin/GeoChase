@@ -1,6 +1,9 @@
 import type { MapContainer } from '../../../src/composables/useMap';
 import type { Page } from '@playwright/test';
-import { expect, test } from '../fixtures';
+import { expect, fixtureProject, openApp, test } from '../fixtures';
+
+// These tests serve their own tiles with page.route(), registered before the app loads.
+test.use({ tiles: 'routable' });
 
 async function changeZoom(page: Page, zoom: number) {
   await page.evaluate((zoom) => {
@@ -29,9 +32,7 @@ async function centerPixel(page: Page) {
 
 test('IGN preloads lower levels and fades new tiles over the cached background', async ({
   page,
-  blankProject,
 }) => {
-  void blankProject;
   let release: (() => void) | undefined;
   const blocked = new Promise<void>((resolve) => {
     release = resolve;
@@ -64,18 +65,17 @@ test('IGN preloads lower levels and fades new tiles over the cached background',
       return draw.apply(this, args);
     };
   });
-  await page.evaluate(() => {
-    const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-    for (const project of projects) {
-      project.viewData = {
-        topPanelOpen: true,
-        sidePanelOpen: true,
-        mapView: { lat: 48.8566, lon: 2.3522, zoom: 12 },
-      };
-    }
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
+  await openApp(page, {
+    projects: [
+      fixtureProject({
+        viewData: {
+          topPanelOpen: true,
+          sidePanelOpen: true,
+          mapView: { lat: 48.8566, lon: 2.3522, zoom: 12 },
+        },
+      }),
+    ],
   });
-  await page.reload();
   await page.locator('.base-map-layer canvas').waitFor();
   await expect.poll(() => centerPixel(page)).toEqual([255, 0, 0, 255]);
   // Infinity means every lower zoom, not just the three nearest levels.
@@ -113,9 +113,7 @@ for (const [initial, next] of [
 ]) {
   test(`changing ${initial} to ${next} cannot reuse the previous provider during zoom`, async ({
     page,
-    blankProject,
   }) => {
-    void blankProject;
     let holdProvider = '';
     let release: (() => void) | undefined;
     const pending = new Promise<void>((resolve) => {
@@ -129,7 +127,7 @@ for (const [initial, next] of [
         body: `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="${provider === 'Geoportail' ? '#ff0000' : '#0000ff'}"/></svg>`,
       });
     });
-    await page.reload();
+    await openApp(page);
     await page.locator('.base-map-layer canvas').waitFor();
     const selectProvider = async (name: string) => {
       await page.locator('.v-select__menu-icon').first().click();

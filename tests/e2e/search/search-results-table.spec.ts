@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
 // Mock Overpass API response with sample locations
@@ -36,361 +37,150 @@ const mockElevationResponse = {
   ],
 };
 
-// Helper to setup API mocks
-async function setupApiMocks(page: any) {
-  // Mock Overpass API
-  await page.route('**/api/interpreter', (route: any) => {
-    route.fulfill({
-      status: 200,
-      contentType: 'application/xml',
-      body: mockOverpassResponse,
-    });
-  });
+const ELEVATION_URL = '**/data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json';
 
-  // Mock Elevation API
-  await page.route(
-    '**/data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json',
-    (route: any) => {
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(mockElevationResponse),
-      });
-    }
-  );
-}
-
-// Helper to open search panel from a point
-async function openSearchPanel(page: any) {
-  // Create a point in Paris
-  await page.locator('[data-testid="draw-point-btn"]').click();
-  await page.waitForTimeout(300);
-  await page.locator('input[placeholder*="48.8566"]').fill('48.8566, 2.3522');
+/** Searches around the fixture's Paris point (point-1) through its "Location near" menu item. */
+async function openSearchPanel(page: Page) {
+  await page.locator('[data-layer-id="point-1"] .layer-item-actions button').click();
   await page
-    .locator('button')
-    .filter({ hasText: /Add|Ajouter/i })
-    .click();
-  await page.waitForTimeout(500);
-
-  // Open context menu and click "Location near"
-  const contextMenuBtn = page.locator('.mdi-dots-vertical').first();
-  await contextMenuBtn.click();
-  await page.waitForTimeout(300);
-
-  const locationNearOption = page
     .locator('.v-list-item')
-    .filter({ hasText: /Location near|Rechercher/i });
-  await locationNearOption.click();
+    .filter({ hasText: /Location near|Rechercher/i })
+    .click();
 
-  // Wait for search results to load (mocked API is fast)
-  await page.waitForTimeout(1000);
+  // The table only renders once the mocked results have arrived.
+  await expect(page.locator('tbody tr').first()).toBeVisible();
 }
 
 test.describe('Search Results Table', () => {
   test.beforeEach(async ({ page }) => {
-    await setupApiMocks(page);
+    await page.route('**/api/interpreter', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/xml', body: mockOverpassResponse })
+    );
+    await page.route(ELEVATION_URL, (route) => route.fulfill({ json: mockElevationResponse }));
   });
 
-  test.describe('Table Structure', () => {
-    test('should display search panel after opening', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
+  test('shows results with their controls, flies to a clicked result and closes with the back button', async ({
+    page,
+    blankProject,
+  }) => {
+    await openSearchPanel(page);
 
-      // Results header should be visible
-      await expect(page.locator('text=/Results|Résultats/i').first()).toBeVisible();
-    });
+    // Panel header and sidebar controls
+    await expect(page.locator('text=/Results|Résultats/i').first()).toBeVisible();
+    await expect(page.locator('.mdi-arrow-left').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hide notebook', exact: true })).toBeVisible();
 
-    test('should display table with results', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
+    // Table: headers, then name, distance and elevation of each row with its type buttons
+    await expect(page.locator('th').first()).toBeVisible();
+    const firstRow = page.locator('tbody tr').first();
+    await expect(firstRow.locator('td').first()).toBeVisible();
+    await expect(firstRow.locator('td').nth(1)).toContainText(/km/i);
+    await expect(firstRow.locator('td').nth(2)).toContainText(/m/i);
+    await expect(firstRow).toHaveClass(/cursor-pointer/);
+    await expect(firstRow.locator('.mdi-plus').first()).toBeVisible();
+    await expect(firstRow.locator('.mdi-minus').first()).toBeVisible();
 
-      // Table should be visible with mocked results
-      await expect(page.locator('table')).toBeVisible();
-    });
+    // Filters
+    await expect(page.getByRole('textbox', { name: /Filter by Name|Filtrer/i })).toBeVisible();
+    await expect(page.locator('text=/Include Types|Types inclus/i').first()).toBeVisible();
+    await expect(page.locator('text=/Exclude Types|Types exclus/i').first()).toBeVisible();
+    await expect(
+      page.locator('text=/Search Distance|Distance de recherche/i').first()
+    ).toBeVisible();
+    await expect(page.locator(String.raw`text=/\d+\.?\d*\s*km/i`).first()).toBeVisible();
+    await expect(page.getByRole('slider').first()).toBeVisible();
+    await expect(page.locator("text=/Altitude Range|Plage d'altitude/i").first()).toBeVisible();
+    await expect(page.locator(String.raw`text=/\d+\s*m\s*-\s*\d+\s*m/i`).first()).toBeVisible();
 
-    test('should display table headers', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
+    // Clicking a result flies the map to it.
+    await firstRow.click();
+    await expect(page.locator('.v-snackbar').filter({ hasText: 'Navigating to' })).toBeVisible();
 
-      // Wait for table and check headers
-      const table = page.locator('table');
-      await expect(table).toBeVisible();
-      await expect(page.locator('th').first()).toBeVisible();
-    });
+    await page.locator('.mdi-arrow-left').first().click();
+    await expect(page.locator('text=/Results|Résultats/i').first()).not.toBeVisible();
   });
 
-  test.describe('Result Rows', () => {
-    test('should display result rows with names', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
+  test('should display zero elevation', async ({ page, blankProject }) => {
+    await page.route(ELEVATION_URL, (route) =>
+      route.fulfill({
+        json: {
+          elevations: mockElevationResponse.elevations.map((point) => ({ ...point, z: 0 })),
+        },
+      })
+    );
+    await openSearchPanel(page);
+    await expect(page.locator('tbody tr').first().locator('td').nth(2)).toHaveText('0 m');
+  });
 
-      // Should have result rows in tbody
-      const rows = page.locator('tbody tr');
-      await expect(rows.first()).toBeVisible();
-
-      // First row should contain location name
-      await expect(rows.first().locator('td').first()).toBeVisible();
+  test('should display fallback elevation when IGN is unavailable', async ({
+    page,
+    blankProject,
+  }) => {
+    await page.route(ELEVATION_URL, (route) => route.abort());
+    await page.route('**/api.open-meteo.com/v1/elevation?**', (route) => {
+      const latitude = new URL(route.request().url()).searchParams.get('latitude')!;
+      const count = latitude.split(',').length;
+      return route.fulfill({ json: { elevation: Array.from({ length: count }, () => 12) } });
     });
+    await openSearchPanel(page);
+    await expect(page.locator('tbody tr').first().locator('td').nth(2)).toHaveText('12 m');
+  });
 
-    test('should display distance for each result', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
+  test('should filter results by name', async ({ page, blankProject }) => {
+    await openSearchPanel(page);
 
-      const rows = page.locator('tbody tr');
-      await expect(rows.first()).toBeVisible();
+    // Get initial row count
+    const rows = page.locator('tbody tr');
+    const initialCount = await rows.count();
+    expect(initialCount).toBeGreaterThanOrEqual(1);
 
-      // Distance column should contain "km"
-      await expect(rows.first().locator('td').nth(1)).toContainText(/km/i);
-    });
+    // Filter by non-matching name to show no results
+    const filterInput = page.getByRole('textbox', { name: /Filter by Name|Filtrer/i });
+    await filterInput.fill('xyz_nonexistent');
+    await expect(filterInput).toHaveValue('xyz_nonexistent');
 
-    test('should display elevation when available', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
+    // Should have no results or fewer results
+    await expect.poll(() => rows.count()).toBeLessThan(initialCount);
+  });
 
-      const rows = page.locator('tbody tr');
-      await expect(rows.first()).toBeVisible();
-
-      // Elevation column should contain "m" (meters)
-      await expect(rows.first().locator('td').nth(2)).toContainText(/m/i);
-    });
-
-    test('should display zero elevation', async ({ page, blankProject }) => {
-      await page.route('**/data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json', (route) =>
-        route.fulfill({
-          json: {
-            elevations: mockElevationResponse.elevations.map((point) => ({ ...point, z: 0 })),
-          },
-        })
-      );
-      await openSearchPanel(page);
-      await expect(page.locator('tbody tr').first().locator('td').nth(2)).toHaveText('0 m');
-    });
-
-    test('should display fallback elevation when IGN is unavailable', async ({
-      page,
-      blankProject,
-    }) => {
-      await page.route('**/data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json', (route) =>
-        route.abort()
-      );
-      await page.route('**/api.open-meteo.com/v1/elevation?**', (route) => {
-        const latitude = new URL(route.request().url()).searchParams.get('latitude')!;
-        const count = latitude.split(',').length;
-        return route.fulfill({ json: { elevation: Array.from({ length: count }, () => 12) } });
+  test('sorts by name ascending first and toggles the direction on each header click', async ({
+    page,
+    blankProject,
+  }) => {
+    // Only Notre-Dame lies within the default search distance: sort three nearby places instead.
+    const nearby = ['Tour Saint-Jacques', 'Conciergerie', 'Hôtel de Ville'].map(
+      (name, index) =>
+        `<node id="${index + 1}" lat="${48.856 + index / 1000}" lon="2.351"><tag k="name" v="${name}"/><tag k="historic" v="monument"/></node>`
+    );
+    await page.route('**/api/interpreter', (route) =>
+      route.fulfill({
+        contentType: 'application/xml',
+        body: `<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">${nearby.join('')}</osm>`,
+      })
+    );
+    await openSearchPanel(page);
+    const nameHeader = page.locator('th').first();
+    // The name cell also shows the type below the name: compare the names only.
+    const names = () =>
+      page
+        .locator('tbody tr')
+        .evaluateAll((rows) =>
+          rows.map((row) => row.querySelector('td')!.firstElementChild!.textContent!.trim())
+        );
+    const sorted = (descending: boolean) =>
+      names().then((list) => {
+        const expected = list.toSorted((a, b) => a.localeCompare(b));
+        if (descending) expected.reverse();
+        return list.length === 3 && list.join('|') === expected.join('|');
       });
-      await openSearchPanel(page);
-      await expect(page.locator('tbody tr').first().locator('td').nth(2)).toHaveText('12 m');
-    });
 
-    test('should have hover effect on rows', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      const rows = page.locator('tbody tr');
-      await expect(rows.first()).toBeVisible();
-
-      // Row should have cursor pointer for clickability
-      await expect(rows.first()).toHaveClass(/cursor-pointer/);
-    });
-  });
-
-  test.describe('Type Filter Buttons', () => {
-    test('should show add to include button on results', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      const rows = page.locator('tbody tr');
-      await expect(rows.first()).toBeVisible();
-
-      // Plus button should be visible
-      await expect(rows.first().locator('.mdi-plus').first()).toBeVisible();
-    });
-
-    test('should show add to exclude button on results', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      const rows = page.locator('tbody tr');
-      await expect(rows.first()).toBeVisible();
-
-      // Minus button should be visible
-      await expect(rows.first().locator('.mdi-minus').first()).toBeVisible();
-    });
-  });
-});
-
-test.describe('Search Filters', () => {
-  test.beforeEach(async ({ page }) => {
-    await setupApiMocks(page);
-  });
-
-  test.describe('Text Filter', () => {
-    test('should display text filter input', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Filter by Name input should be visible
-      await expect(page.getByRole('textbox', { name: /Filter by Name|Filtrer/i })).toBeVisible();
-    });
-
-    test('should allow typing in text filter', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      const filterInput = page.getByRole('textbox', { name: /Filter by Name|Filtrer/i });
-      await filterInput.fill('Tour');
-      await page.waitForTimeout(300);
-
-      await expect(filterInput).toHaveValue('Tour');
-    });
-
-    test('should filter results by name', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Get initial row count
-      const rows = page.locator('tbody tr');
-      const initialCount = await rows.count();
-      expect(initialCount).toBeGreaterThanOrEqual(1);
-
-      // Filter by non-matching name to show no results
-      const filterInput = page.getByRole('textbox', { name: /Filter by Name|Filtrer/i });
-      await filterInput.fill('xyz_nonexistent');
-      await page.waitForTimeout(300);
-
-      // Should have no results or fewer results
-      const filteredCount = await rows.count();
-      expect(filteredCount).toBeLessThan(initialCount);
-    });
-  });
-
-  test.describe('Include Types Filter', () => {
-    test('should display include types combobox', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Include Types text should be visible
-      await expect(page.locator('text=/Include Types|Types inclus/i').first()).toBeVisible();
-    });
-  });
-
-  test.describe('Exclude Types Filter', () => {
-    test('should display exclude types combobox', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Exclude Types text should be visible
-      await expect(page.locator('text=/Exclude Types|Types exclus/i').first()).toBeVisible();
-    });
-  });
-
-  test.describe('Distance Slider', () => {
-    test('should display distance slider label', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Search Distance label should be visible
-      await expect(
-        page.locator('text=/Search Distance|Distance de recherche/i').first()
-      ).toBeVisible();
-    });
-
-    test('should display current distance value', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Should show distance value with km unit
-      await expect(page.locator(String.raw`text=/\d+\.?\d*\s*km/i`).first()).toBeVisible();
-    });
-
-    test('should have slider component', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Slider should be visible
-      await expect(page.getByRole('slider').first()).toBeVisible();
-    });
-  });
-
-  test.describe('Altitude Range Slider', () => {
-    test('should display altitude range label', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Altitude Range label should be visible
-      await expect(page.locator("text=/Altitude Range|Plage d'altitude/i").first()).toBeVisible();
-    });
-
-    test('should display altitude range values', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Should show altitude range with "m" unit
-      await expect(page.locator(String.raw`text=/\d+\s*m\s*-\s*\d+\s*m/i`).first()).toBeVisible();
-    });
-  });
-});
-
-test.describe('Search Panel Interactions', () => {
-  test.beforeEach(async ({ page }) => {
-    await setupApiMocks(page);
-  });
-
-  test.describe('Panel Header', () => {
-    test('should display back button', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Back button with left arrow icon should be visible
-      await expect(page.locator('.mdi-arrow-left').first()).toBeVisible();
-    });
-
-    test('should display results section title', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Results header should be visible
-      await expect(page.locator('text=/Results|Résultats/i').first()).toBeVisible();
-    });
-  });
-
-  test.describe('Result Click', () => {
-    test('should allow clicking on result row', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      const rows = page.locator('tbody tr');
-      await expect(rows.first()).toBeVisible();
-
-      // Click on first result
-      await rows.first().click();
-      await page.waitForTimeout(500);
-
-      // Map should still be visible (no errors)
-      await expect(page.locator('#map')).toBeVisible();
-    });
-  });
-
-  test.describe('Close Panel', () => {
-    test('should have close sidebar button', async ({ page, blankProject }) => {
-      await openSearchPanel(page);
-
-      // Close sidebar button should be visible
-      await expect(page.getByRole('button', { name: 'Hide notebook', exact: true })).toBeVisible();
-    });
-  });
-});
-
-test.describe('Column Sorting', () => {
-  test.beforeEach(async ({ page }) => {
-    await setupApiMocks(page);
-  });
-
-  test('should have sortable name column', async ({ page, blankProject }) => {
-    await openSearchPanel(page);
-
-    // Click name column header to sort
-    const nameHeader = page.locator('th').first();
+    await expect(nameHeader.locator('.mdi-sort-ascending')).toBeVisible();
+    await expect.poll(() => sorted(false)).toBe(true);
     await nameHeader.click();
-    await page.waitForTimeout(300);
-
-    // Should show sort indicator
-    await expect(
-      page.locator('.mdi-sort-ascending, .mdi-sort-descending, .mdi-arrow-up, .mdi-arrow-down')
-    ).toBeVisible();
-  });
-
-  test('should toggle sort direction on second click', async ({ page, blankProject }) => {
-    await openSearchPanel(page);
-
-    // Click name column header twice
-    const nameHeader = page.locator('th').first();
+    await expect(nameHeader.locator('.mdi-sort-descending')).toBeVisible();
+    await expect.poll(() => sorted(true)).toBe(true);
     await nameHeader.click();
-    await page.waitForTimeout(300);
-    await nameHeader.click();
-    await page.waitForTimeout(300);
-
-    // Sort indicator should still be visible
-    await expect(
-      page.locator('.mdi-sort-ascending, .mdi-sort-descending, .mdi-arrow-up, .mdi-arrow-down')
-    ).toBeVisible();
+    await expect(nameHeader.locator('.mdi-sort-ascending')).toBeVisible();
+    await expect.poll(() => sorted(false)).toBe(true);
   });
 });

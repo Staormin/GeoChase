@@ -2,7 +2,7 @@ import type { MapContainer } from '../../../src/composables/useMap';
 import type { ProjectData } from '../../../src/types/project';
 import type { Page } from '@playwright/test';
 import type { LineString } from 'ol/geom';
-import { expect, test } from '../fixtures';
+import { expect, fixtureProject, openApp, test } from '../fixtures';
 
 async function renderedCoordinates(page: Page): Promise<number[][][]> {
   return page.evaluate(() => {
@@ -23,32 +23,32 @@ async function renderedCoordinates(page: Page): Promise<number[][][]> {
 
 test('renders existing and new lines using the active project, including after switching', async ({
   page,
-  blankProject,
 }) => {
-  // Seed on the next document, after the previous page has flushed its autosave.
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('projection-map-seeded')) return;
-    sessionStorage.setItem('projection-map-seeded', '1');
-    const projects: ProjectData[] = JSON.parse(localStorage.getItem('geochase_projects')!);
-    const project = projects[0]!;
-    project.projection = 'geodesic';
-    project.data.points = [
-      { id: 'west', name: 'West', coordinates: { lat: 60, lon: -60 } },
-      { id: 'east', name: 'East', coordinates: { lat: 60, lon: 60 } },
-    ];
-    project.data.lineSegments = [
-      {
-        id: 'route',
-        name: 'Existing route',
-        mode: 'coordinate',
-        center: { lat: 60, lon: -60 },
-        endpoint: { lat: 60, lon: 60 },
+  const curved = {
+    ...fixtureProject({
+      data: {
+        circles: [],
+        polygons: [],
+        notes: [],
+        points: [
+          { id: 'west', name: 'West', coordinates: { lat: 60, lon: -60 } },
+          { id: 'east', name: 'East', coordinates: { lat: 60, lon: 60 } },
+        ],
+        lineSegments: [
+          {
+            id: 'route',
+            name: 'Existing route',
+            mode: 'coordinate',
+            center: { lat: 60, lon: -60 },
+            endpoint: { lat: 60, lon: 60 },
+          },
+        ],
       },
-    ];
-    projects.push({ ...project, id: 'flat', name: 'Flat project', projection: 'mercator' });
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
-  });
-  await page.reload();
+    }),
+    projection: 'geodesic',
+  } satisfies ProjectData;
+  const flat = { ...curved, id: 'flat', name: 'Flat project', projection: 'mercator' };
+  await openApp(page, { projects: [curved, flat] });
   await expect
     .poll(async () => (await renderedCoordinates(page))[0]?.length ?? 0)
     .toBeGreaterThan(100);

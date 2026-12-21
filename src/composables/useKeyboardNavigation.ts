@@ -28,10 +28,16 @@ export function useKeyboardNavigation(
       if (element?.type !== 'route') return;
       const route = layersStore.routes.find((route) => route.id === element.id);
       if (!route) return;
-      traversal = createRouteTraversal(route.coordinates);
-      const point = traversal.at(0);
-      mapContainer.flyTo(point.lat, point.lon, Math.max(16, mapContainer.getZoom() ?? 16), {
-        duration: 500,
+      const current = createRouteTraversal(route.coordinates);
+      traversal = current;
+      // Starting navigation closes the sidebar, and the map shifts to keep its content in place
+      // once the DOM has updated. Fly afterwards, or the shift moves the map off the route.
+      setTimeout(() => {
+        if (traversal !== current) return;
+        const point = current.at(0);
+        mapContainer.flyTo(point.lat, point.lon, Math.max(16, mapContainer.getZoom() ?? 16), {
+          duration: 500,
+        });
       });
     }
   );

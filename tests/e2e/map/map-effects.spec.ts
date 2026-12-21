@@ -1,6 +1,66 @@
 import type { MapContainer } from '../../../src/composables/useMap';
 import type { Page } from '@playwright/test';
-import { expect, test } from '../fixtures';
+import { expect, fixtureProject, openApp, test } from '../fixtures';
+
+/** Opens the map on the area of the game targets, with the side panel closed. */
+const gameView = {
+  topPanelOpen: true,
+  sidePanelOpen: false,
+  mapView: { lat: 48, lon: 2, zoom: 10 },
+};
+
+/** A project holding a single element of the given type, with the ID 'target'. */
+function targetProject(type: string) {
+  const base = { id: 'target', name: 'Target', createdAt: 1_700_000_000_000 };
+  const data = {
+    points: [] as object[],
+    circles: [] as object[],
+    lineSegments: [] as object[],
+    polygons: [] as object[],
+    routes: [] as object[],
+    notes: [],
+  };
+  if (type === 'point') data.points.push({ ...base, coordinates: { lat: 48.12, lon: 2 } });
+  if (type === 'lineSegment')
+    data.lineSegments.push({
+      ...base,
+      mode: 'coordinate',
+      pointsOnLine: [],
+      center: { lat: 48.12, lon: 1.9 },
+      endpoint: { lat: 48.12, lon: 2.1 },
+    });
+  if (type === 'circle') data.circles.push({ ...base, center: { lat: 48.12, lon: 2 }, radius: 3 });
+  if (type === 'route')
+    data.routes.push({
+      ...base,
+      coordinates: [
+        [1.9, 48.12],
+        [2.1, 48.12],
+      ],
+      distance: 15_000,
+      duration: 500,
+      profile: 'car',
+      optimization: 'fastest',
+      start: { lat: 48.12, lon: 1.9 },
+      end: { lat: 48.12, lon: 2.1 },
+    });
+  if (type === 'polygon') {
+    data.points = [
+      [1.9, 48.1],
+      [2.1, 48.1],
+      [2.1, 48.2],
+      [1.9, 48.2],
+    ].map(([lon, lat], index) => ({
+      id: `vertex-${index}`,
+      name: `Vertex ${index}`,
+      polygonIds: ['target'],
+      createdAt: 1_700_000_000_000,
+      coordinates: { lat, lon },
+    }));
+    data.polygons.push({ ...base, pointIds: data.points.map((_, index) => `vertex-${index}`) });
+  }
+  return { ...fixtureProject(), viewData: gameView, data };
+}
 
 async function viewState(page: Page) {
   return page.evaluate(() => {
@@ -51,11 +111,12 @@ test('hidden sequence ignores inputs, accepts mixed case, and exposes controls o
     ['w', 'y', -1],
   ] as const) {
     const position = (await tank.boundingBox())!;
+    // Hold the key until the tank has moved: a busy CPU delays the game's frames.
     await page.keyboard.down(key);
-    await page.waitForTimeout(140);
+    await expect
+      .poll(async () => ((await tank.boundingBox())![axis] - position[axis]) * sign)
+      .toBeGreaterThan(10);
     await page.keyboard.up(key);
-    const moved = (await tank.boundingBox())!;
-    expect((moved[axis] - position[axis]) * sign).toBeGreaterThan(10);
   }
   await page.keyboard.press('Escape');
   await expect(tank).toHaveCount(0);
@@ -69,75 +130,9 @@ test('hidden sequence ignores inputs, accepts mixed case, and exposes controls o
 for (const type of ['point', 'lineSegment', 'circle', 'polygon', 'route']) {
   test(`a shot temporarily hides a ${type} without changing the saved project`, async ({
     page,
-    blankProject,
   }) => {
     await page.setViewportSize({ width: 1600, height: 900 });
-    await page.addInitScript((type) => {
-      if (sessionStorage.getItem('game-target-seeded')) return;
-      sessionStorage.setItem('game-target-seeded', '1');
-      const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-      const project = projects[0];
-      project.viewData = {
-        topPanelOpen: true,
-        sidePanelOpen: false,
-        mapView: { lat: 48, lon: 2, zoom: 10 },
-      };
-      project.data = {
-        points: [],
-        circles: [],
-        lineSegments: [],
-        polygons: [],
-        routes: [],
-        notes: [],
-      };
-      const base = { id: 'target', name: 'Target', createdAt: 1_700_000_000_000 };
-      if (type === 'point')
-        project.data.points.push({ ...base, coordinates: { lat: 48.12, lon: 2 } });
-      if (type === 'lineSegment')
-        project.data.lineSegments.push({
-          ...base,
-          mode: 'coordinate',
-          pointsOnLine: [],
-          center: { lat: 48.12, lon: 1.9 },
-          endpoint: { lat: 48.12, lon: 2.1 },
-        });
-      if (type === 'circle')
-        project.data.circles.push({ ...base, center: { lat: 48.12, lon: 2 }, radius: 3 });
-      if (type === 'route')
-        project.data.routes.push({
-          ...base,
-          coordinates: [
-            [1.9, 48.12],
-            [2.1, 48.12],
-          ],
-          distance: 15_000,
-          duration: 500,
-          profile: 'car',
-          optimization: 'fastest',
-          start: { lat: 48.12, lon: 1.9 },
-          end: { lat: 48.12, lon: 2.1 },
-        });
-      if (type === 'polygon') {
-        project.data.points = [
-          [1.9, 48.1],
-          [2.1, 48.1],
-          [2.1, 48.2],
-          [1.9, 48.2],
-        ].map(([lon, lat], index) => ({
-          id: `vertex-${index}`,
-          name: `Vertex ${index}`,
-          polygonIds: ['target'],
-          createdAt: 1_700_000_000_000,
-          coordinates: { lat, lon },
-        }));
-        project.data.polygons.push({
-          ...base,
-          pointIds: project.data.points.map((point: { id: string }) => point.id),
-        });
-      }
-      localStorage.setItem('geochase_projects', JSON.stringify(projects));
-    }, type);
-    await page.reload();
+    await openApp(page, { projects: [targetProject(type)] });
     await expect(page.locator('[data-layer-id="target"]')).toBeAttached();
     await page.keyboard.type('billb');
     await expect(page.getByTestId('game-tank')).toBeVisible();
@@ -202,71 +197,53 @@ test('the camera follows the tank without changing zoom and input focus stops mo
   await page.keyboard.up('ArrowLeft');
 });
 
-for (const [up, left] of [
-  ['ArrowUp', 'ArrowLeft'],
-  ['z', 'q'],
-  ['w', 'a'],
-]) {
-  test(`shoots diagonally up-left with ${up}/${left}`, async ({ page, blankProject }) => {
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await page.keyboard.type('billb');
-    const tank = page.getByTestId('game-tank');
-    await expect(tank).toBeVisible();
-    await page.keyboard.down(up!);
-    await page.keyboard.down(left!);
-    await expect(tank).toHaveAttribute('style', /rotate\(-45deg\)/);
-    await page.keyboard.press('Space');
-    const box = (await tank.boundingBox())!;
-    const findShot = () =>
-      page.locator('.game-effects').evaluate((canvas: HTMLCanvasElement) => {
-        const { data, width } = canvas
-          .getContext('2d')!
-          .getImageData(0, 0, canvas.width, canvas.height);
-        let x = 0,
-          y = 0,
-          count = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          if (data[i]! > 240 && data[i + 1]! > 200 && data[i + 2]! > 100 && data[i + 3]! > 0) {
-            x += (i / 4) % width;
-            y += Math.floor(i / 4 / width);
-            count++;
-          }
-        }
-        return { x: x / count / devicePixelRatio, y: y / count / devicePixelRatio, count };
-      });
-    // Under load the shell's frames come later than any fixed delay: wait until it is
-    // visible and has travelled up-left from the tank.
-    await expect
-      .poll(async () => {
-        const shot = await findShot();
-        return (
-          shot.count > 0 &&
-          shot.x < box.x + box.width / 2 - 15 &&
-          shot.y < box.y + box.height / 2 - 15
-        );
-      })
-      .toBe(true);
-    await page.keyboard.up(up!);
-    await page.keyboard.up(left!);
-  });
-}
-
-test('shells land at limited range and craters follow the map until exit', async ({
-  page,
-  blankProject,
-}) => {
+// The key aliases (arrows, ZQSD, WASD) share one mapping, checked key by key by the first test.
+test('shoots diagonally up-left', async ({ page, blankProject }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.evaluate(() => {
-    const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-    projects[0].viewData = {
-      topPanelOpen: true,
-      sidePanelOpen: false,
-      mapView: { lat: 48, lon: 2, zoom: 10 },
-    };
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
-  });
-  await page.reload();
-  await expect(page.locator('#map')).toBeVisible();
+  await page.keyboard.type('billb');
+  const tank = page.getByTestId('game-tank');
+  await expect(tank).toBeVisible();
+  await page.keyboard.down('ArrowUp');
+  await page.keyboard.down('ArrowLeft');
+  await expect(tank).toHaveAttribute('style', /rotate\(-45deg\)/);
+  await page.keyboard.press('Space');
+  const box = (await tank.boundingBox())!;
+  const findShot = () =>
+    page.locator('.game-effects').evaluate((canvas: HTMLCanvasElement) => {
+      const { data, width } = canvas
+        .getContext('2d')!
+        .getImageData(0, 0, canvas.width, canvas.height);
+      let x = 0,
+        y = 0,
+        count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i]! > 240 && data[i + 1]! > 200 && data[i + 2]! > 100 && data[i + 3]! > 0) {
+          x += (i / 4) % width;
+          y += Math.floor(i / 4 / width);
+          count++;
+        }
+      }
+      return { x: x / count / devicePixelRatio, y: y / count / devicePixelRatio, count };
+    });
+  // Under load the shell's frames come later than any fixed delay: wait until it is
+  // visible and has travelled up-left from the tank.
+  await expect
+    .poll(async () => {
+      const shot = await findShot();
+      return (
+        shot.count > 0 &&
+        shot.x < box.x + box.width / 2 - 15 &&
+        shot.y < box.y + box.height / 2 - 15
+      );
+    })
+    .toBe(true);
+  await page.keyboard.up('ArrowUp');
+  await page.keyboard.up('ArrowLeft');
+});
+
+test('shells land at limited range and craters follow the map until exit', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openApp(page, { projects: [fixtureProject({ viewData: gameView })] });
   await page.keyboard.type('billb');
   const tank = page.getByTestId('game-tank');
   await expect(tank).toBeVisible();
@@ -292,7 +269,6 @@ test('shells land at limited range and craters follow the map until exit', async
   await expect.poll(() => pixel(x, y)).toEqual([17, 20, 24, 255]);
   await page.waitForTimeout(500);
   expect(await pixel(x, y - 45)).toEqual([0, 0, 0, 0]);
-  await page.screenshot({ path: '/tmp/geochase-game-crater.png' });
   await page.evaluate(() => {
     const element = document.querySelector('#map') as HTMLElement & {
       __vueParentComponent: { provides: Record<symbol, MapContainer> };

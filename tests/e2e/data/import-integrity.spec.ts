@@ -89,63 +89,65 @@ test('JSON import opens a separate project and preserves the previous project', 
   ).toEqual(blankProject.data.points);
 });
 
-for (const { name, data } of [
-  { name: 'an empty object', data: {} },
+// An empty object, malformed line point references and malformed point polygon references.
+const rejectedImports = [
+  {},
   {
-    name: 'malformed line point references',
-    data: {
-      points: [{ id: 'replacement', name: 'Replacement', coordinates: { lat: 49, lon: 3 } }],
-      lineSegments: [
-        {
-          id: 'line',
-          name: 'Route',
-          mode: 'coordinate',
-          center: { lat: 49, lon: 3 },
-          endpoint: { lat: 50, lon: 4 },
-          pointsOnLine: 42,
-        },
-      ],
-    },
+    points: [{ id: 'replacement', name: 'Replacement', coordinates: { lat: 49, lon: 3 } }],
+    lineSegments: [
+      {
+        id: 'line',
+        name: 'Route',
+        mode: 'coordinate',
+        center: { lat: 49, lon: 3 },
+        endpoint: { lat: 50, lon: 4 },
+        pointsOnLine: 42,
+      },
+    ],
   },
   {
-    name: 'malformed point polygon references',
-    data: {
-      points: [
-        {
-          id: 'replacement',
-          name: 'Replacement',
-          coordinates: { lat: 49, lon: 3 },
-          polygonIds: 42,
-        },
-      ],
-      polygons: [{ id: 'polygon', name: 'Area', pointIds: ['replacement', 'other', 'third'] }],
-    },
+    points: [
+      {
+        id: 'replacement',
+        name: 'Replacement',
+        coordinates: { lat: 49, lon: 3 },
+        polygonIds: 42,
+      },
+    ],
+    polygons: [{ id: 'polygon', name: 'Area', pointIds: ['replacement', 'other', 'third'] }],
   },
-]) {
-  test(`rejects ${name} without replacing saved or rendered drawings`, async ({
-    page,
-    blankProject,
-  }) => {
-    const ids = blankProject.data.points.map((point) => point.id);
-    await expect.poll(() => mapPointIds(page)).toEqual(ids);
-    const original = await page.evaluate(
-      () => JSON.parse(localStorage.getItem('geochase_projects')!)[0].data
-    );
+];
+
+test('rejects malformed imports without replacing saved or rendered drawings', async ({
+  page,
+  blankProject,
+}) => {
+  const ids = blankProject.data.points.map((point) => point.id);
+  await expect.poll(() => mapPointIds(page)).toEqual(ids);
+  const original = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('geochase_projects')!)[0].data
+  );
+  const error = page.getByText('Import error', { exact: true });
+  for (const data of rejectedImports) {
     await importJSON(page, data);
-    await expect(page.getByText('Import error', { exact: true })).toBeVisible();
-    // Let autosave run so a partial replacement cannot hide behind the old map features.
-    await page.waitForTimeout(650);
-    expect(
-      await page.evaluate(() => JSON.parse(localStorage.getItem('geochase_projects')!)[0].data)
-    ).toEqual({ routes: [], ...original });
-    await expect.poll(() => mapPointIds(page)).toEqual(ids);
-    await page.reload();
-    await expect.poll(() => mapPointIds(page)).toEqual(ids);
-    expect(await page.evaluate(() => localStorage.getItem('geochase_activeProjectId'))).toBe(
-      blankProject.id
-    );
-  });
-}
+    await expect(error).toBeVisible();
+    // Dismiss the toast, so that the next import has to raise its own.
+    await page.evaluate(() => {
+      const app = (document.querySelector('#app') as any).__vue_app__;
+      app.config.globalProperties.$pinia._s.get('ui').clearAllToasts();
+    });
+    await expect(error).toHaveCount(0);
+  }
+  // Let autosave run so a partial replacement cannot hide behind the old map features.
+  await page.waitForTimeout(650);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('geochase_projects')!));
+  expect(saved).toHaveLength(1);
+  expect(saved[0].data).toEqual({ routes: [], ...original });
+  await expect.poll(() => mapPointIds(page)).toEqual(ids);
+  expect(await page.evaluate(() => localStorage.getItem('geochase_activeProjectId'))).toBe(
+    blankProject.id
+  );
+});
 
 test('requires a name for orphaned work and preserves it after reloading', async ({
   page,

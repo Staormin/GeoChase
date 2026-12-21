@@ -1,4 +1,5 @@
-import { expect, test } from '../fixtures';
+import type { Page } from '@playwright/test';
+import { expect, openApp, test } from '../fixtures';
 
 // Create a simple test PDF as base64 (minimal valid PDF - 1 page)
 const SIMPLE_PDF_BASE64 =
@@ -8,247 +9,88 @@ const SIMPLE_PDF_BASE64 =
 const MULTI_PAGE_PDF_BASE64 =
   'JVBERi0xLjQKMSAwIG9iago8PAovVHlwZSAvQ2F0YWxvZwovUGFnZXMgMiAwIFIKPj4KZW5kb2JqCjIgMCBvYmoKPDwKL1R5cGUgL1BhZ2VzCi9LaWRzIFszIDAgUiA1IDAgUiA3IDAgUl0KL0NvdW50IDMKL01lZGlhQm94IFswIDAgNjEyIDc5Ml0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5cGUgL1BhZ2UKL1BhcmVudCAyIDAgUgovUmVzb3VyY2VzIDw8Pj4KL0NvbnRlbnRzIDQgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9MZW5ndGggMAo+PgpzdHJlYW0KZW5kc3RyZWFtCmVuZG9iago1IDAgb2JqCjw8Ci9UeXBlIC9QYWdlCi9QYXJlbnQgMiAwIFIKL1Jlc291cmNlcyA8PD4+Ci9Db250ZW50cyA2IDAgUgo+PgplbmRvYmoKNiAwIG9iago8PAovTGVuZ3RoIDAKPj4Kc3RyZWFtCmVuZHN0cmVhbQplbmRvYmoKNyAwIG9iago8PAovVHlwZSAvUGFnZQovUGFyZW50IDIgMCBSCi9SZXNvdXJjZXMgPDw+PgovQ29udGVudHMgOCAwIFIKPj4KZW5kb2JqCjggMCBvYmoKPDwKL0xlbmd0aCAwCj4+CnN0cmVhbQplbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA5CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxNTYgMDAwMDAgbiAKMDAwMDAwMDI1NSAwMDAwMCBuIAowMDAwMDAwMzA0IDAwMDAwIG4gCjAwMDAwMDA0MDMgMDAwMDAgbiAKMDAwMDAwMDQ1MiAwMDAwMCBuIAowMDAwMDAwNTUxIDAwMDAwIG4gCnRyYWlsZXIKPDwKL1NpemUgOQovUm9vdCAxIDAgUgo+PgpzdGFydHhyZWYKNjAwCiUlRU9GCg==';
 
-// Helper to inject PDF into IndexedDB
-async function injectPdf(page: any, pdfData: string, pdfName = 'test.pdf') {
-  await page.evaluate(
-    async ({ data, name }: { data: string; name: string }) => {
-      const DB_NAME = 'geochase_pdf_storage';
-      const STORE_NAME = 'pdfs';
-
-      return new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open(DB_NAME, 1);
-
-        request.addEventListener('upgradeneeded', (event) => {
-          const db = (event.target as IDBOpenDBRequest).result;
-          if (!db.objectStoreNames.contains(STORE_NAME)) {
-            db.createObjectStore(STORE_NAME, { keyPath: 'projectId' });
-          }
-        });
-
-        request.addEventListener('success', () => {
-          const db = request.result;
-          const transaction = db.transaction(STORE_NAME, 'readwrite');
-          const store = transaction.objectStore(STORE_NAME);
-
-          const activeProjectId = localStorage.getItem('geochase_activeProjectId');
-          const record = {
-            projectId: activeProjectId,
-            data: 'data:application/pdf;base64,' + data,
-            name,
-            updatedAt: Date.now(),
-          };
-
-          store.put(record);
-          transaction.addEventListener('complete', () => resolve());
-          transaction.addEventListener('error', () => reject(transaction.error));
-        });
-
-        request.addEventListener('error', () => reject(request.error));
-      });
-    },
-    { data: pdfData, name: pdfName }
-  );
-
-  // Reload to pick up the PDF
-  await page.reload();
-  await page.waitForSelector('#map', { state: 'visible' });
-  await page.waitForTimeout(500);
+/** Opens the app with a PDF already attached to the project, then opens the PDF panel. */
+async function openPdfPanel(page: Page, data: string, name?: string) {
+  await openApp(page, { pdf: { data, name } });
+  // The panel exists, closed, once the PDF has been read back from IndexedDB.
+  await expect(page.getByTestId('pdf-panel')).toBeAttached();
+  await page.getByTestId('pdf-btn').click();
+  await expect(page.getByTestId('pdf-panel')).toBeVisible();
 }
 
 test.describe('PDF Panel', () => {
-  test.describe('PDF Upload Button', () => {
-    test('should display PDF button in top bar', async ({ page, blankProject }) => {
-      // PDF button should be visible next to tutorial button
-      await expect(page.locator('[data-testid="pdf-btn"]')).toBeVisible();
-    });
-
-    test('should label the PDF button visibly and accessibly', async ({ page, blankProject }) => {
-      const pdfBtn = page.getByTestId('pdf-btn');
-      await expect(pdfBtn).toHaveText('PDF');
-      await expect(pdfBtn).toHaveAccessibleName('PDF Document');
-    });
+  test('labels the PDF button visibly and accessibly', async ({ page, blankProject }) => {
+    const pdfBtn = page.getByTestId('pdf-btn');
+    await expect(pdfBtn).toBeVisible();
+    await expect(pdfBtn).toHaveText('PDF');
+    await expect(pdfBtn).toHaveAccessibleName('PDF Document');
   });
 
-  test.describe('PDF Panel Display', () => {
-    test('should open PDF panel when PDF exists and button clicked', async ({
-      page,
-      blankProject,
-    }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
+  test('the PDF button opens and closes the panel', async ({ page }) => {
+    await openPdfPanel(page, SIMPLE_PDF_BASE64);
 
-      // Click PDF button to open panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(300);
-
-      // Panel should be visible
-      await expect(page.locator('[data-testid="pdf-panel"]')).toBeVisible();
-    });
-
-    test('should close PDF panel when PDF button clicked again', async ({ page, blankProject }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(300);
-
-      // Panel should be visible
-      await expect(page.locator('[data-testid="pdf-panel"]')).toBeVisible();
-
-      // Click PDF button again to close
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Panel should be hidden (check for the drawer being not visible)
-      await expect(page.locator('[data-testid="pdf-panel"]:not([inert])')).not.toBeVisible();
-    });
+    await page.getByTestId('pdf-btn').click();
+    await expect(page.locator('[data-testid="pdf-panel"]:not([inert])')).not.toBeVisible();
   });
 
-  test.describe('PDF Panel Resize', () => {
-    test('should have resize handle on left edge', async ({ page, blankProject }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
+  test('the resize handle shows a resize cursor and widens the panel when dragged', async ({
+    page,
+  }) => {
+    await openPdfPanel(page, SIMPLE_PDF_BASE64);
+    const panel = page.getByTestId('pdf-panel');
+    const resizeHandle = page.locator('.pdf-panel-resize-handle');
+    await expect(resizeHandle).toBeVisible();
+    await expect(resizeHandle).toHaveCSS('cursor', 'ew-resize');
 
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(300);
+    const width = () => panel.evaluate((el) => el.clientWidth);
+    const initialWidth = await width();
 
-      // Resize handle should be visible
-      await expect(page.locator('.pdf-panel-resize-handle')).toBeVisible();
-    });
+    // Drag resize handle to the left (increase width)
+    const handleBox = (await resizeHandle.boundingBox())!;
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handleBox.x - 100, handleBox.y + handleBox.height / 2);
+    await page.mouse.up();
 
-    test('should change cursor on resize handle hover', async ({ page, blankProject }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(300);
-
-      // Get the resize handle's cursor style
-      const cursor = await page.locator('.pdf-panel-resize-handle').evaluate((el) => {
-        return window.getComputedStyle(el).cursor;
-      });
-
-      expect(cursor).toBe('ew-resize');
-    });
-
-    test('should resize panel width when dragging', async ({ page, blankProject }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(300);
-
-      // Get initial width
-      const initialWidth = await page
-        .locator('[data-testid="pdf-panel"]')
-        .evaluate((el) => el.clientWidth);
-
-      // Drag resize handle to the left (increase width)
-      const resizeHandle = page.locator('.pdf-panel-resize-handle');
-      const handleBox = await resizeHandle.boundingBox();
-
-      if (handleBox) {
-        await page.mouse.move(
-          handleBox.x + handleBox.width / 2,
-          handleBox.y + handleBox.height / 2
-        );
-        await page.mouse.down();
-        await page.mouse.move(handleBox.x - 100, handleBox.y + handleBox.height / 2);
-        await page.mouse.up();
-      }
-
-      await page.waitForTimeout(100);
-
-      // Get new width
-      const newWidth = await page
-        .locator('[data-testid="pdf-panel"]')
-        .evaluate((el) => el.clientWidth);
-
-      // Width should have increased
-      expect(newWidth).toBeGreaterThan(initialWidth);
-    });
+    await expect.poll(width).toBeGreaterThan(initialWidth);
   });
 
-  test.describe('PDF Delete', () => {
-    test('should delete PDF when delete button clicked in toolbar', async ({
-      page,
-      blankProject,
-    }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
+  test('should delete PDF when delete button clicked in toolbar', async ({ page }) => {
+    await openPdfPanel(page, SIMPLE_PDF_BASE64);
 
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(300);
+    await page
+      .getByTestId('pdf-panel')
+      .locator('button')
+      .filter({ has: page.locator('.mdi-delete') })
+      .click();
 
-      // Panel should be visible
-      await expect(page.locator('[data-testid="pdf-panel"]')).toBeVisible();
-
-      // Click delete button in toolbar (now in PdfViewer component)
-      await page
-        .locator('[data-testid="pdf-panel"] button')
-        .filter({ has: page.locator('.mdi-delete') })
-        .click();
-      await page.waitForTimeout(300);
-
-      // Panel should be hidden after delete
-      await expect(page.locator('[data-testid="pdf-panel"]')).not.toBeVisible();
-
-      // Success toast should appear
-      await expect(page.getByText(/deleted|supprimé/i)).toBeVisible();
-    });
+    await expect(page.getByTestId('pdf-panel')).not.toBeVisible();
+    await expect(page.getByText(/deleted|supprimé/i)).toBeVisible();
   });
 
   test.describe('PDF Go To Page', () => {
-    test('should show page input when clicking on page number', async ({ page, blankProject }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Click on the page number text (e.g., "1 / 3")
-      await page.getByText('1 / 3').click();
-      await page.waitForTimeout(300);
-
-      // Input field should appear
-      await expect(page.locator('[data-testid="pdf-panel"] input[type="number"]')).toBeVisible();
-    });
-
-    test('should navigate to entered page number', async ({ page, blankProject }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
+    test('should navigate to entered page number', async ({ page }) => {
+      await openPdfPanel(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
 
       // Click on the page number to show input
       await page.getByText('1 / 3').click();
-      await page.waitForTimeout(300);
 
-      // Clear and enter page 3
       const pageInput = page.locator('[data-testid="pdf-panel"] input[type="number"]');
       await pageInput.fill('3');
       await pageInput.press('Enter');
-      await page.waitForTimeout(400);
 
-      // Should now be on page 3
       await expect(page.getByText('3 / 3')).toBeVisible();
     });
 
-    test('should cancel page input on Escape', async ({ page, blankProject }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
+    test('Escape cancels the page input', async ({ page }) => {
+      await openPdfPanel(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
 
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Click on the page number to show input
+      // Clicking the page number shows the input
       await page.getByText('1 / 3').click();
-      await page.waitForTimeout(300);
-
-      // Press Escape to cancel
       const pageInput = page.locator('[data-testid="pdf-panel"] input[type="number"]');
+      await expect(pageInput).toBeVisible();
+
       await pageInput.press('Escape');
-      await page.waitForTimeout(300);
 
       // Input should be hidden, page number text should be back
       await expect(pageInput).not.toBeVisible();
@@ -257,134 +99,45 @@ test.describe('PDF Panel', () => {
   });
 
   test.describe('PDF Toolbar Buttons', () => {
-    test('should have fit-to-page button with tooltip', async ({ page, blankProject }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
+    test('fit-to-page, rotate and download buttons show their tooltips', async ({ page }) => {
+      await openPdfPanel(page, SIMPLE_PDF_BASE64);
 
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Fit to page button should be visible
-      const fitToPageBtn = page.locator(
-        '[data-testid="pdf-panel"] button .mdi-fit-to-screen-outline'
-      );
-      await expect(fitToPageBtn).toBeVisible();
-
-      // Hover to show tooltip
-      await fitToPageBtn.hover();
-      await page.waitForTimeout(300);
-
-      // Tooltip should show
-      await expect(page.getByText(/fit to page|ajuster à la page/i)).toBeVisible();
+      for (const [icon, tooltip] of [
+        ['mdi-fit-to-screen-outline', /fit to page|ajuster à la page/i],
+        ['mdi-rotate-right', /rotate clockwise|rotation horaire/i],
+        ['mdi-download', /download pdf|télécharger/i],
+      ] as const) {
+        const button = page.locator(`[data-testid="pdf-panel"] button .${icon}`);
+        await expect(button).toBeVisible();
+        await button.hover();
+        await expect(page.getByText(tooltip)).toBeVisible();
+      }
     });
 
-    test('should have rotate button with tooltip', async ({ page, blankProject }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
+    test('should rotate PDF when clicking rotate button', async ({ page }) => {
+      await openPdfPanel(page, SIMPLE_PDF_BASE64);
 
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Rotate button should be visible
-      const rotateBtn = page.locator('[data-testid="pdf-panel"] button .mdi-rotate-right');
-      await expect(rotateBtn).toBeVisible();
-
-      // Hover to show tooltip
-      await rotateBtn.hover();
-      await page.waitForTimeout(300);
-
-      // Tooltip should show
-      await expect(page.getByText(/rotate clockwise|rotation horaire/i)).toBeVisible();
-    });
-
-    test('should have download button with tooltip', async ({ page, blankProject }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Download button should be visible
-      const downloadBtn = page.locator('[data-testid="pdf-panel"] button .mdi-download');
-      await expect(downloadBtn).toBeVisible();
-
-      // Hover to show tooltip
-      await downloadBtn.hover();
-      await page.waitForTimeout(300);
-
-      // Tooltip should show
-      await expect(page.getByText(/download pdf|télécharger/i)).toBeVisible();
-    });
-
-    test('should rotate PDF when clicking rotate button', async ({ page, blankProject }) => {
-      await injectPdf(page, SIMPLE_PDF_BASE64);
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Get initial canvas dimensions
       const canvas = page.locator('[data-testid="pdf-panel"] canvas').first();
-      const initialBox = await canvas.boundingBox();
+      const ratio = async () => {
+        const box = await canvas.boundingBox();
+        return box ? box.width / box.height : 0;
+      };
+      // The 612 × 792 page renders in portrait...
+      await expect.poll(ratio).toBeCloseTo(612 / 792, 1);
 
-      // Click rotate button
       await page
         .locator('[data-testid="pdf-panel"] button')
         .filter({ has: page.locator('.mdi-rotate-right') })
         .click();
-      await page.waitForTimeout(500);
 
-      // Get new canvas dimensions - after 90° rotation, width and height should swap
-      const rotatedBox = await canvas.boundingBox();
-
-      // The aspect ratio should have changed (width/height ratio inverted)
-      if (initialBox && rotatedBox) {
-        const initialRatio = initialBox.width / initialBox.height;
-        const rotatedRatio = rotatedBox.width / rotatedBox.height;
-        // After 90° rotation, the ratio should be roughly inverted
-        expect(Math.abs(initialRatio - 1 / rotatedRatio)).toBeLessThan(0.5);
-      }
+      // ...and in landscape once turned by 90°.
+      await expect.poll(ratio).toBeCloseTo(792 / 612, 1);
     });
   });
 
   test.describe('PDF Thumbnails', () => {
-    test('should have thumbnails toggle button', async ({ page, blankProject }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Thumbnails button should be visible (outline icon when closed)
-      const thumbnailsBtn = page.locator('[data-testid="pdf-panel"] button .mdi-view-grid-outline');
-      await expect(thumbnailsBtn).toBeVisible();
-    });
-
-    test('should show thumbnails sidebar when toggle clicked', async ({ page, blankProject }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Click thumbnails toggle button
-      await page
-        .locator('[data-testid="pdf-panel"] button')
-        .filter({ has: page.locator('.mdi-view-grid-outline') })
-        .click();
-      await page.waitForTimeout(500);
-
-      // Thumbnails sidebar should appear with multiple canvas elements (one per page)
-      const thumbnailCanvases = page.locator('[data-testid="pdf-panel"] .bg-surface-light canvas');
-      await expect(thumbnailCanvases).toHaveCount(3); // 3 pages
-    });
-
-    test('should navigate to page when clicking thumbnail', async ({ page, blankProject }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
+    test('should navigate to page when clicking thumbnail', async ({ page }) => {
+      await openPdfPanel(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
 
       // Should start on page 1
       await expect(page.getByText('1 / 3')).toBeVisible();
@@ -394,35 +147,26 @@ test.describe('PDF Panel', () => {
         .locator('[data-testid="pdf-panel"] button')
         .filter({ has: page.locator('.mdi-view-grid-outline') })
         .click();
-      await page.waitForTimeout(500);
 
       // Click on the third thumbnail (page 3)
       const thumbnails = page.locator('[data-testid="pdf-panel"] .bg-surface-light canvas');
       await thumbnails.nth(2).click();
-      await page.waitForTimeout(400);
 
       // Should now be on page 3
       await expect(page.getByText('3 / 3')).toBeVisible();
     });
 
-    test('should hide thumbnails sidebar when toggle clicked again', async ({
+    test('the thumbnails toggle shows one thumbnail per page, then hides them', async ({
       page,
-      blankProject,
     }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
+      await openPdfPanel(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
 
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
-
-      // Open thumbnails
+      // Open thumbnails (outline icon while closed)
       await page
         .locator('[data-testid="pdf-panel"] button')
         .filter({ has: page.locator('.mdi-view-grid-outline') })
         .click();
-      await page.waitForTimeout(500);
 
-      // Thumbnails should be visible (use more specific selector for the thumbnails sidebar)
       const thumbnailCanvases = page.locator('[data-testid="pdf-panel"] .bg-surface-light canvas');
       await expect(thumbnailCanvases).toHaveCount(3);
 
@@ -431,23 +175,14 @@ test.describe('PDF Panel', () => {
         .locator('[data-testid="pdf-panel"] button')
         .filter({ has: page.locator('.mdi-view-grid') })
         .click();
-      await page.waitForTimeout(300);
 
-      // Thumbnails should be hidden (no thumbnail canvases visible)
       await expect(thumbnailCanvases).toHaveCount(0);
     });
   });
 
   test.describe('PDF Wheel Navigation', () => {
-    test('should go to next page when scrolling down on the page', async ({
-      page,
-      blankProject,
-    }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
+    test('should go to next page when scrolling down on the page', async ({ page }) => {
+      await openPdfPanel(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
 
       // Should start on page 1
       await expect(page.getByText('1 / 3')).toBeVisible();
@@ -458,47 +193,33 @@ test.describe('PDF Panel', () => {
 
       // Scroll down (positive deltaY)
       await pdfCanvas.dispatchEvent('wheel', { deltaY: 100 });
-      await page.waitForTimeout(400);
 
       // Should now be on page 2
       await expect(page.getByText('2 / 3')).toBeVisible();
     });
 
-    test('should go to previous page when scrolling up on the page', async ({
-      page,
-      blankProject,
-    }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
+    test('should go to previous page when scrolling up on the page', async ({ page }) => {
+      await openPdfPanel(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
+      await expect(page.getByText('1 / 3')).toBeVisible();
 
       // Go to page 2 first using scroll down
       const pdfCanvas = page.locator('[data-testid="pdf-panel"] canvas').first();
       await pdfCanvas.dispatchEvent('wheel', { deltaY: 100 });
-      await page.waitForTimeout(400);
 
       // Should be on page 2
       await expect(page.getByText('2 / 3')).toBeVisible();
+      // The viewer ignores the wheel for 300 ms after each page change.
+      await page.waitForTimeout(350);
 
       // Scroll up (negative deltaY)
       await pdfCanvas.dispatchEvent('wheel', { deltaY: -100 });
-      await page.waitForTimeout(400);
 
       // Should now be back on page 1
       await expect(page.getByText('1 / 3')).toBeVisible();
     });
 
-    test('should not go below page 1 when scrolling up on first page', async ({
-      page,
-      blankProject,
-    }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
+    test('should not go below page 1 when scrolling up on first page', async ({ page }) => {
+      await openPdfPanel(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
 
       // Should start on page 1
       await expect(page.getByText('1 / 3')).toBeVisible();
@@ -512,19 +233,14 @@ test.describe('PDF Panel', () => {
       await expect(page.getByText('1 / 3')).toBeVisible();
     });
 
-    test('should not go beyond last page when scrolling down on last page', async ({
-      page,
-      blankProject,
-    }) => {
-      await injectPdf(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
-
-      // Open PDF panel
-      await page.locator('[data-testid="pdf-btn"]').click();
-      await page.waitForTimeout(500);
+    test('should not go beyond last page when scrolling down on last page', async ({ page }) => {
+      await openPdfPanel(page, MULTI_PAGE_PDF_BASE64, 'multi-page.pdf');
+      await expect(page.getByText('1 / 3')).toBeVisible();
 
       // Navigate to page 3 (last page) - scroll down twice
       const pdfCanvas = page.locator('[data-testid="pdf-panel"] canvas').first();
       await pdfCanvas.dispatchEvent('wheel', { deltaY: 100 });
+      // The viewer ignores the wheel for 300 ms after each page change.
       await page.waitForTimeout(400);
       await pdfCanvas.dispatchEvent('wheel', { deltaY: 100 });
       await page.waitForTimeout(400);

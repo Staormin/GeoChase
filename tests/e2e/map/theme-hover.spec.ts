@@ -6,14 +6,13 @@ import type { Icon, Style } from 'ol/style';
 import { palettes, themes } from '../../../src/services/themes';
 import { expect, test } from '../fixtures';
 
-test('map hover uses each palette primary color and clears when leaving the point', async ({
+test('map hover follows the palette primary color and clears when leaving the point', async ({
   page,
   blankProject,
 }) => {
-  test.setTimeout(90_000);
   expect(blankProject.data.points.length).toBeGreaterThan(0);
+  // The click centres the map synchronously: render that view before reading its pixels.
   await page.locator('[data-layer-id="point-1"] .layer-item-info').click();
-  await page.waitForTimeout(800);
   const pixel = await page.evaluate(() => {
     const element = document.querySelector('#map') as HTMLElement & {
       __vueParentComponent: { provides: Record<symbol, MapContainer> };
@@ -23,9 +22,11 @@ test('map hover uses each palette primary color and clears when leaving the poin
       (symbol) => symbol.description === 'mapContainer'
     )!;
     const container = provides[key]!;
+    const map = container.map.value!;
+    map.renderSync();
     const feature = container.pointsSource.value!.getFeatureById('point-1')!;
     const geometry = feature.getGeometry() as Point;
-    const pixel = container.map.value!.getPixelFromCoordinate(geometry.getCoordinates());
+    const pixel = map.getPixelFromCoordinate(geometry.getCoordinates());
     const rect = element.getBoundingClientRect();
     return { x: rect.left + pixel[0]!, y: rect.top + pixel[1]! };
   });
@@ -46,7 +47,11 @@ test('map hover uses each palette primary color and clears when leaving the poin
       const icon = (feature.getStyle() as Style).getImage() as Icon;
       return decodeURIComponent(icon.getSrc()!);
     });
-  for (const palette of palettes) {
+  // The hover reads the palette's --accent color: one light and one dark palette, other than the
+  // default, show it follows the choice (settings/theme-settings.spec.ts covers every palette).
+  for (const palette of palettes.filter(
+    ({ id }) => id === 'classicDark' || id === 'strawberrymint'
+  )) {
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByTestId('theme-picker-btn').click();
     await page.getByTestId(`palette-${palette.id}`).click();
@@ -84,15 +89,19 @@ test('sidebar clicks highlight for three seconds and restart the timer on repeat
         .find((layer) => layer.getZIndex() === zIndex) as VectorLayer<VectorSource>;
       return layer.getSource()!.getFeatures().length;
     }, zIndex);
+  // The highlight timer is a setTimeout created on click: a fake clock skips its 3 s.
+  await page.clock.install();
   await row.click();
   await expect.poll(highlightCount).toBe(1);
   // Remain highlighted while the map recenters and the pointer stays in the sidebar.
-  await page.waitForTimeout(2000);
+  await page.clock.fastForward(2000);
   await expect.poll(highlightCount).toBe(1);
+  // A second click restarts the timer: the first one, due 1 s later, must not clear it.
   await row.click();
-  await page.waitForTimeout(1500);
+  await page.clock.fastForward(1500);
   await expect.poll(highlightCount).toBe(1);
-  await expect.poll(highlightCount, { timeout: 2500 }).toBe(0);
+  await page.clock.fastForward(1600);
+  await expect.poll(highlightCount).toBe(0);
   // Hover remains active after the click timer expires, until the pointer leaves.
   await expect.poll(() => highlightCount(1902)).toBe(1);
   await page.locator('.layers-panel-title').hover();
@@ -105,7 +114,8 @@ test('sidebar clicks highlight for three seconds and restart the timer on repeat
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.locator('.element-group [data-layer-id="point-1"] .layer-item-info').click();
   await expect.poll(highlightCount).toBe(1);
-  await expect.poll(highlightCount, { timeout: 4000 }).toBe(0);
+  await page.clock.fastForward(3100);
+  await expect.poll(highlightCount).toBe(0);
 });
 
 test('sidebar hover highlights the matching point without moving the map, including groups', async ({

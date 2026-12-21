@@ -1,4 +1,5 @@
-import { expect, test } from '../fixtures';
+import type { Page } from '@playwright/test';
+import { expect, openApp, test } from '../fixtures';
 
 const points = ['Alpha', 'Bravo', 'Charlie'].map((name, index) => ({
   id: name,
@@ -7,62 +8,84 @@ const points = ['Alpha', 'Bravo', 'Charlie'].map((name, index) => ({
   createdAt: 300 - index,
 }));
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript((points) => {
-    if (sessionStorage.getItem('reorder-init')) return;
-    sessionStorage.setItem('reorder-init', '1');
-    localStorage.setItem('gpxCircle_language', 'en');
-    localStorage.setItem('geochase_activeProjectId', 'reorder');
-    localStorage.setItem(
-      'geochase_projects',
-      JSON.stringify([
-        {
-          id: 'reorder',
-          name: 'Reordering',
-          createdAt: 1,
-          updatedAt: 1,
-          viewData: { topPanelOpen: true, sidePanelOpen: true },
-          data: {
-            points,
-            circles: ['Circle A', 'Circle B'].map((name, i) => ({
-              id: name,
-              name,
-              center: { lat: 48, lon: 2 },
-              radius: 1,
-              createdAt: 300 - i,
-            })),
-            lineSegments: ['Line A', 'Line B'].map((name, i) => ({
-              id: name,
-              name,
-              center: { lat: 45, lon: 2 },
-              endpoint: { lat: 46, lon: 3 },
-              mode: 'coordinate',
-              createdAt: 300 - i,
-            })),
-            polygons: ['Polygon A', 'Polygon B'].map((name, i) => ({
-              id: name,
-              name,
-              pointIds: points.map((p) => p.id),
-              createdAt: 300 - i,
-            })),
-            notes: ['Note A', 'Note B'].map((title, i) => ({
-              id: title,
-              title,
-              content: '',
-              createdAt: 300 - i,
-            })),
-          },
-        },
-      ])
-    );
-  }, points);
-  await page.goto('/');
-  await expect(page.locator('#map')).toBeVisible();
-});
+type ReorderProject = {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  viewData: { topPanelOpen: boolean; sidePanelOpen: boolean };
+  data: {
+    elementGroups?: { id: string; name: string; memberOrder?: string[] }[];
+    points: ((typeof points)[number] & { groupId?: string })[];
+    circles: object[];
+    lineSegments: object[];
+    polygons: object[];
+    notes: object[];
+  };
+};
+
+/** Opens three points and two elements of every other category, after `edit` changes them. */
+async function openReorderProject(page: Page, edit?: (project: ReorderProject) => void) {
+  const project: ReorderProject = {
+    id: 'reorder',
+    name: 'Reordering',
+    createdAt: 1,
+    updatedAt: 1,
+    viewData: { topPanelOpen: true, sidePanelOpen: true },
+    data: {
+      points: points.map((point) => ({ ...point })),
+      circles: ['Circle A', 'Circle B'].map((name, i) => ({
+        id: name,
+        name,
+        center: { lat: 48, lon: 2 },
+        radius: 1,
+        createdAt: 300 - i,
+      })),
+      lineSegments: ['Line A', 'Line B'].map((name, i) => ({
+        id: name,
+        name,
+        center: { lat: 45, lon: 2 },
+        endpoint: { lat: 46, lon: 3 },
+        mode: 'coordinate',
+        createdAt: 300 - i,
+      })),
+      polygons: ['Polygon A', 'Polygon B'].map((name, i) => ({
+        id: name,
+        name,
+        pointIds: points.map((p) => p.id),
+        createdAt: 300 - i,
+      })),
+      notes: ['Note A', 'Note B'].map((title, i) => ({
+        id: title,
+        title,
+        content: '',
+        createdAt: 300 - i,
+      })),
+    },
+  };
+  edit?.(project);
+  await openApp(page, { projects: [project] });
+}
+
+/** Puts points into seeded groups, member order included, as the Create group dialog would. */
+function groupPoints(
+  project: ReorderProject,
+  groups: [id: string, name: string, members: string[]][]
+) {
+  project.data.elementGroups = groups.map(([id, name, members]) => ({
+    id,
+    name,
+    memberOrder: members.map((member) => `point:${member}`),
+  }));
+  for (const [id, , members] of groups) {
+    for (const point of project.data.points) if (members.includes(point.id)) point.groupId = id;
+  }
+}
 
 test('reorders points at edges, persists order, and creates a line only at the center', async ({
   page,
 }) => {
+  await openReorderProject(page);
   const row = (name: string) =>
     page
       .locator('.layer-item')
@@ -92,8 +115,9 @@ test('reorders points at edges, persists order, and creates a line only at the c
   await expect(names).toHaveText(['Charlie', 'Bravo', 'Alpha']);
 });
 
-for (const category of ['Circle', 'Line', 'Polygon', 'Note']) {
-  test(`reorders ${category} elements`, async ({ page }) => {
+test('reorders circles, lines, polygons and notes', async ({ page }) => {
+  await openReorderProject(page);
+  for (const category of ['Circle', 'Line', 'Polygon', 'Note']) {
     const row = (suffix: string) =>
       page
         .locator('.layer-item')
@@ -103,10 +127,11 @@ for (const category of ['Circle', 'Line', 'Polygon', 'Note']) {
       `${category} B`,
       `${category} A`,
     ]);
-  });
-}
+  }
+});
 
 test('dropping outside after hovering a point does not create a line', async ({ page }) => {
+  await openReorderProject(page);
   const source = page
     .locator('.layer-item')
     .filter({ has: page.getByText('Alpha', { exact: true }) });
@@ -128,12 +153,9 @@ test('dropping outside after hovering a point does not create a line', async ({ 
 
 test('creates a line when dropped on the first line of a wrapped point name', async ({ page }) => {
   const longName = 'Bravo ' + 'long point name '.repeat(14);
-  await page.addInitScript((name) => {
-    const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-    projects[0].data.points[1].name = name;
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
-  }, longName);
-  await page.reload();
+  await openReorderProject(page, (project) => {
+    project.data.points[1]!.name = longName;
+  });
   const source = page
     .locator('.layer-item')
     .filter({ has: page.getByText('Alpha', { exact: true }) });
@@ -148,6 +170,7 @@ test('creates a line when dropped on the first line of a wrapped point name', as
 });
 
 test('Escape cancels a point link', async ({ page }) => {
+  await openReorderProject(page);
   const source = page
     .locator('.layer-item')
     .filter({ has: page.getByText('Alpha', { exact: true }) });
@@ -167,6 +190,7 @@ test('Escape cancels a point link', async ({ page }) => {
 });
 
 test('the grabbed element follows the cursor and disappears on release', async ({ page }) => {
+  await openReorderProject(page);
   const source = page.locator('[data-layer-id="Alpha"]');
   await source.scrollIntoViewIfNeeded();
   const box = (await source.boundingBox())!;
@@ -192,7 +216,6 @@ test('the grabbed element follows the cursor and disappears on release', async (
       return { x: Math.round(bounds.x), y: Math.round(bounds.y) };
     })
     .toEqual({ x: 960, y: 325 });
-  await page.screenshot({ path: '/tmp/geochase-drag-preview.png' });
   await page.mouse.up();
   await expect(preview).toHaveCount(0);
   await expect(source).not.toHaveClass(/layer-item-dragging/);
@@ -200,17 +223,12 @@ test('the grabbed element follows the cursor and disappears on release', async (
 });
 
 test('drops in empty space below or above the category move to its ends', async ({ page }) => {
-  // Seed the next load after pagehide has flushed the current application state.
-  await page.addInitScript(() => {
-    const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-    const data = projects[0].data;
+  await openReorderProject(page, ({ data }) => {
     data.circles = [];
     data.lineSegments = [];
     data.polygons = [];
     data.notes = [];
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
   });
-  await page.reload();
   const names = page.locator('.layer-items .layer-item-name');
   const source = page.locator('[data-layer-id="Alpha"]');
   const last = page.locator('[data-layer-id="Charlie"]');
@@ -238,6 +256,7 @@ test('drops in empty space below or above the category move to its ends', async 
 
 for (const side of ['left', 'right']) {
   test(`reorders points from the ${side} sidebar margin`, async ({ page }) => {
+    await openReorderProject(page);
     const source = page.locator('[data-layer-id="Charlie"]');
     const target = page.locator('[data-layer-id="Bravo"]');
     await source.scrollIntoViewIfNeeded();
@@ -264,11 +283,9 @@ for (const position of ['before', 'after'] as const) {
   }) => {
     await page.setViewportSize({ width: 1440, height: 1200 });
     const sourceId = position === 'before' ? 'Charlie' : 'Alpha';
-    await page.getByTitle('Create group', { exact: true }).click();
-    await page.getByLabel('Group name', { exact: true }).fill('To sort');
-    await page.getByRole('checkbox', { name: sourceId, exact: true }).check();
-    await page.getByRole('button', { name: 'Save group', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await openReorderProject(page, (project) =>
+      groupPoints(project, [['to-sort', 'To sort', [sourceId]]])
+    );
     const source = page.locator(`[data-layer-id="${sourceId}"]`);
     const target = page.locator('[data-layer-id="Bravo"]');
     const sourceBox = (await source.boundingBox())!;
@@ -297,18 +314,12 @@ for (const position of ['before', 'after'] as const) {
 for (const position of ['before', 'after'] as const) {
   test(`moves between groups ${position} a point without creating a line`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1200 });
-    for (const [name, members] of [
-      ['Source', ['Alpha']],
-      ['Destination', ['Bravo', 'Charlie']],
-    ] as const) {
-      await page.getByTitle('Create group', { exact: true }).click();
-      await page.getByLabel('Group name', { exact: true }).fill(name);
-      for (const member of members) {
-        await page.getByRole('checkbox', { name: member, exact: true }).check();
-      }
-      await page.getByRole('button', { name: 'Save group', exact: true }).click();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-    }
+    await openReorderProject(page, (project) =>
+      groupPoints(project, [
+        ['source', 'Source', ['Alpha']],
+        ['destination', 'Destination', ['Bravo', 'Charlie']],
+      ])
+    );
     const source = page.locator('[data-layer-id="Alpha"]');
     const target = page.locator('[data-layer-id="Bravo"]');
     const sourceBox = (await source.boundingBox())!;

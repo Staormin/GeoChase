@@ -241,23 +241,23 @@ async function mapHas(page: Page, id: string) {
   }, id);
 }
 
-for (const id of ['a', 'circle', 'coordinate', 'azimuth', 'intersection', 'parallel']) {
-  test(`editing hidden ${id} keeps it hidden`, async ({ page }) => {
-    await seed(page, false);
-    await expect.poll(() => mapHas(page, id)).toBe(true);
+test('editing a hidden point, circle or line of any mode keeps it hidden', async ({ page }) => {
+  await seed(page, false);
+  for (const id of ['a', 'circle', 'coordinate', 'azimuth', 'intersection', 'parallel']) {
+    await expect.poll(() => mapHas(page, id), { message: `${id} drawn` }).toBe(true);
     await page.locator(`[data-layer-id="${id}"]`).locator('button').last().click();
     await page.locator('.v-menu .v-list:visible').getByText('Hide', { exact: true }).click();
-    await expect.poll(() => mapHas(page, id)).toBe(false);
+    await expect.poll(() => mapHas(page, id), { message: `${id} hidden` }).toBe(false);
     const dialog = await edit(page, id);
     await dialog.locator('input').first().fill('Still hidden');
     await dialog.getByRole('button', { name: /^(Save|Update)$/ }).click();
     await expect(dialog).toBeHidden();
-    expect(await mapHas(page, id)).toBe(false);
+    expect(await mapHas(page, id), `${id} still hidden after editing`).toBe(false);
     await page.locator(`[data-layer-id="${id}"]`).locator('button').last().click();
     await page.locator('.v-menu .v-list:visible').getByText('Show', { exact: true }).click();
-    await expect.poll(() => mapHas(page, id)).toBe(true);
-  });
-}
+    await expect.poll(() => mapHas(page, id), { message: `${id} shown` }).toBe(true);
+  }
+});
 
 for (const grouped of [false, true]) {
   test(`${grouped ? 'group' : 'category'}: circle prefill and saved radius`, async ({ page }) => {

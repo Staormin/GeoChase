@@ -1,6 +1,20 @@
 import type { Page } from '@playwright/test';
-import { expect } from '@playwright/test';
-import { test } from '../fixtures';
+import { expect, fixtureProject, openApp, test } from '../fixtures';
+
+/**
+ * A remembered OpenAI key: opening the panel connects by itself, with the lightest model of the
+ * catalogue. Tests about the key and the connection fill the settings themselves.
+ */
+const rememberedKey = {
+  geochase_assistant_settings: JSON.stringify({ provider: 'openai', model: '', effort: 'auto' }),
+  geochase_assistant_key: 'sk-proj-e2e-fake',
+};
+
+/** Opens the assistant panel, connected with the remembered key. */
+async function openAssistant(page: Page) {
+  await page.getByTestId('assistant-toggle').click();
+  await expect(page.getByTestId('assistant-prompt')).toBeVisible();
+}
 
 const modelResponse = (output: unknown[]) => ({ status: 'completed', output });
 function call(name: string, args: unknown, id = name) {
@@ -19,124 +33,126 @@ function text(value: string) {
   };
 }
 
-test('creates real map elements, persists, undoes and redoes the complete request', async ({
-  page,
-  blankProject,
-}) => {
-  await page.route('https://geo.api.gouv.fr/communes?**', (route) => route.fulfill({ json: [] }));
-  await page.route('https://api.openai.com/v1/models', (route) =>
-    route.fulfill({ json: { data: [{ id: 'gpt-5-mini' }] } })
-  );
-  await page.route('https://data.geopf.fr/geocodage/completion?**', (route) =>
-    route.fulfill({
-      json: {
-        results: [
-          { fulltext: 'Fontainebleau', x: 2.7, y: 48.4 },
-          { fulltext: 'Bourges', x: 2.4, y: 47.1 },
-        ],
-      },
-    })
-  );
-  const requests: Record<string, unknown>[] = [];
-  let turn = 0;
-  await page.route('https://api.openai.com/v1/responses', (route) => {
-    requests.push(route.request().postDataJSON());
-    turn++;
-    const output =
-      turn === 1
-        ? [call('search_places', { query: 'Fontainebleau et Bourges' })]
-        : turn === 2
-          ? [
-              call('create_points', {
-                points: [
-                  { location_id: 'place-1', name: 'Fontainebleau', source_urls: [] },
-                  { location_id: 'place-2', name: 'Bourges', source_urls: [] },
-                ],
-              }),
-            ]
-          : [text('Fontainebleau and Bourges are ready.')];
-    return route.fulfill({ json: modelResponse(output) });
-  });
-  await page.getByTestId('assistant-toggle').click();
-  await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
-  await page.getByTestId('assistant-connect').click();
-  await expect(page.getByTestId('assistant-settings-done')).toBeVisible();
-  await page.getByTestId('assistant-effort').click();
-  await page.getByRole('option', { name: 'High', exact: true }).click();
-  await page.getByTestId('assistant-settings-done').click();
-  await expect(page.getByTestId('assistant-model')).not.toBeVisible();
-  await page.evaluate(() => {
-    const animations: Animation[] = [];
-    Reflect.set(window, 'qaPointAnimations', animations);
-    Element.prototype.animate = new Proxy(Element.prototype.animate, {
-      apply(animate, element: Element, args) {
-        const animation = Reflect.apply(animate, element, args) as Animation;
-        if (element.classList.contains('point-arrival')) {
-          animation.pause();
-          animations.push(animation);
-        }
-        return animation;
-      },
-    });
-  });
-  await page.getByTestId('assistant-prompt').fill('Place Fontainebleau and Bourges.');
-  await page.getByTestId('assistant-send').click();
-  await expect(page.locator('.assistant-result')).toHaveText('2 element(s) added to the map');
-  await expect(page.locator('.point-arrival')).toHaveCount(2);
-  const drop = await page.evaluate(async () => {
-    const animations = Reflect.get(window, 'qaPointAnimations') as Animation[];
-    await Promise.all(animations.map((animation) => animation.ready));
-    for (const animation of animations) animation.currentTime = 430;
-    await new Promise(requestAnimationFrame);
-    return (Reflect.get(window, 'qaPointAnimations') as Animation[])
-      .map((animation) => (animation.effect as KeyframeEffect).target!)
-      .map((element) => ({
-        opacity: Number(getComputedStyle(element).opacity),
-        y: new DOMMatrixReadOnly(getComputedStyle(element).transform).m42,
-      }));
-  });
-  expect(drop[0]!.opacity).toBe(1);
-  expect(drop[0]!.y).toBeLessThan(0);
-  expect(drop[1]!.opacity).toBe(0);
-  await page.screenshot({ path: '/tmp/geochase-ai-arrival-drop.png' });
-  const rebound = await page.evaluate(async () => {
-    for (const animation of Reflect.get(window, 'qaPointAnimations') as Animation[])
-      animation.currentTime = 606;
-    await new Promise(requestAnimationFrame);
-    return (Reflect.get(window, 'qaPointAnimations') as Animation[])
-      .map((animation) => (animation.effect as KeyframeEffect).target!)
-      .map((element) => ({
-        opacity: Number(getComputedStyle(element).opacity),
-        y: new DOMMatrixReadOnly(getComputedStyle(element).transform).m42,
-      }));
-  });
-  expect(rebound[0]!.y).toBeCloseTo(-8, 0);
-  expect(rebound[1]!.opacity).toBe(1);
-  await page.screenshot({ path: '/tmp/geochase-ai-arrival-bounce.png' });
-  await expect(page.getByTestId('layers-sidebar')).toContainText('Fontainebleau');
-  await expect(page.getByTestId('layers-sidebar')).toContainText('Bourges');
-  const count = () =>
-    page.evaluate(
-      () => JSON.parse(localStorage.getItem('geochase_projects')!)[0].data.points.length
+test.describe('with real animations', () => {
+  test.use({ animations: 'real' });
+  test('creates real map elements, persists, undoes and redoes the complete request', async ({
+    page,
+    blankProject,
+  }) => {
+    await page.route('https://geo.api.gouv.fr/communes?**', (route) => route.fulfill({ json: [] }));
+    await page.route('https://api.openai.com/v1/models', (route) =>
+      route.fulfill({ json: { data: [{ id: 'gpt-5-mini' }] } })
     );
-  await expect.poll(count).toBe(5);
-  expect(requests[0]).toMatchObject({ store: false, reasoning: { effort: 'high' } });
-  expect(await page.evaluate(() => localStorage.getItem('geochase_assistant_key'))).toBeNull();
-  await page
-    .getByTestId('assistant-panel')
-    .getByRole('button', { name: 'Undo', exact: true })
-    .click();
-  await expect(page.locator('.point-arrival')).toHaveCount(0);
-  await expect.poll(count).toBe(3);
-  await page.getByTestId('redo-btn').click();
-  await expect.poll(count).toBe(5);
-  await page.reload();
-  await expect(page.getByTestId('layers-sidebar')).toContainText('Fontainebleau');
-  await page.getByTestId('assistant-toggle').click();
-  await expect(page.getByTestId('assistant-key').locator('input')).toHaveValue('');
+    await page.route('https://data.geopf.fr/geocodage/completion?**', (route) =>
+      route.fulfill({
+        json: {
+          results: [
+            { fulltext: 'Fontainebleau', x: 2.7, y: 48.4 },
+            { fulltext: 'Bourges', x: 2.4, y: 47.1 },
+          ],
+        },
+      })
+    );
+    const requests: Record<string, unknown>[] = [];
+    let turn = 0;
+    await page.route('https://api.openai.com/v1/responses', (route) => {
+      requests.push(route.request().postDataJSON());
+      turn++;
+      const output =
+        turn === 1
+          ? [call('search_places', { query: 'Fontainebleau et Bourges' })]
+          : turn === 2
+            ? [
+                call('create_points', {
+                  points: [
+                    { location_id: 'place-1', name: 'Fontainebleau', source_urls: [] },
+                    { location_id: 'place-2', name: 'Bourges', source_urls: [] },
+                  ],
+                }),
+              ]
+            : [text('Fontainebleau and Bourges are ready.')];
+      return route.fulfill({ json: modelResponse(output) });
+    });
+    await page.getByTestId('assistant-toggle').click();
+    await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
+    await page.getByTestId('assistant-connect').click();
+    await expect(page.getByTestId('assistant-settings-done')).toBeVisible();
+    await page.getByTestId('assistant-effort').click();
+    await page.getByRole('option', { name: 'High', exact: true }).click();
+    await page.getByTestId('assistant-settings-done').click();
+    await expect(page.getByTestId('assistant-model')).not.toBeVisible();
+    await page.evaluate(() => {
+      const animations: Animation[] = [];
+      Reflect.set(window, 'qaPointAnimations', animations);
+      Element.prototype.animate = new Proxy(Element.prototype.animate, {
+        apply(animate, element: Element, args) {
+          const animation = Reflect.apply(animate, element, args) as Animation;
+          if (element.classList.contains('point-arrival')) {
+            animation.pause();
+            animations.push(animation);
+          }
+          return animation;
+        },
+      });
+    });
+    await page.getByTestId('assistant-prompt').fill('Place Fontainebleau and Bourges.');
+    await page.getByTestId('assistant-send').click();
+    await expect(page.locator('.assistant-result')).toHaveText('2 element(s) added to the map');
+    await expect(page.locator('.point-arrival')).toHaveCount(2);
+    const drop = await page.evaluate(async () => {
+      const animations = Reflect.get(window, 'qaPointAnimations') as Animation[];
+      await Promise.all(animations.map((animation) => animation.ready));
+      for (const animation of animations) animation.currentTime = 430;
+      await new Promise(requestAnimationFrame);
+      return (Reflect.get(window, 'qaPointAnimations') as Animation[])
+        .map((animation) => (animation.effect as KeyframeEffect).target!)
+        .map((element) => ({
+          opacity: Number(getComputedStyle(element).opacity),
+          y: new DOMMatrixReadOnly(getComputedStyle(element).transform).m42,
+        }));
+    });
+    expect(drop[0]!.opacity).toBe(1);
+    expect(drop[0]!.y).toBeLessThan(0);
+    expect(drop[1]!.opacity).toBe(0);
+    const rebound = await page.evaluate(async () => {
+      for (const animation of Reflect.get(window, 'qaPointAnimations') as Animation[])
+        animation.currentTime = 606;
+      await new Promise(requestAnimationFrame);
+      return (Reflect.get(window, 'qaPointAnimations') as Animation[])
+        .map((animation) => (animation.effect as KeyframeEffect).target!)
+        .map((element) => ({
+          opacity: Number(getComputedStyle(element).opacity),
+          y: new DOMMatrixReadOnly(getComputedStyle(element).transform).m42,
+        }));
+    });
+    expect(rebound[0]!.y).toBeCloseTo(-8, 0);
+    expect(rebound[1]!.opacity).toBe(1);
+    await expect(page.getByTestId('layers-sidebar')).toContainText('Fontainebleau');
+    await expect(page.getByTestId('layers-sidebar')).toContainText('Bourges');
+    const count = () =>
+      page.evaluate(
+        () => JSON.parse(localStorage.getItem('geochase_projects')!)[0].data.points.length
+      );
+    await expect.poll(count).toBe(5);
+    expect(requests[0]).toMatchObject({ store: false, reasoning: { effort: 'high' } });
+    expect(await page.evaluate(() => localStorage.getItem('geochase_assistant_key'))).toBeNull();
+    await page
+      .getByTestId('assistant-panel')
+      .getByRole('button', { name: 'Undo', exact: true })
+      .click();
+    await expect(page.locator('.point-arrival')).toHaveCount(0);
+    await expect.poll(count).toBe(3);
+    await page.getByTestId('redo-btn').click();
+    await expect.poll(count).toBe(5);
+    await page.reload();
+    await expect(page.getByTestId('layers-sidebar')).toContainText('Fontainebleau');
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('assistant-key').locator('input')).toHaveValue('');
+  });
 });
 
-test('stopping a request discards prepared mutations', async ({ page, blankProject }) => {
+test('stopping a request discards prepared mutations', async ({ page }) => {
+  await openApp(page, { storage: rememberedKey });
   await page.route('https://geo.api.gouv.fr/communes?**', (route) => route.fulfill({ json: [] }));
   await page.route('https://api.openai.com/v1/models', (route) =>
     route.fulfill({ json: { data: [{ id: 'gpt-4.1-mini' }] } })
@@ -164,11 +180,7 @@ test('stopping a request discards prepared mutations', async ({ page, blankProje
           : [text('Done')];
     await route.fulfill({ json: modelResponse(output) }).catch(() => {});
   });
-  await page.getByTestId('assistant-toggle').click();
-  await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
-  await page.getByTestId('assistant-connect').click();
-  await expect(page.getByTestId('assistant-settings-done')).toBeVisible();
-  await page.getByTestId('assistant-settings-done').click();
+  await openAssistant(page);
   await page.getByTestId('assistant-prompt').fill('Place Fontainebleau');
   await page.getByTestId('assistant-send').click();
   await expect.poll(() => calls).toBe(3);
@@ -299,10 +311,8 @@ for (const provider of ['anthropic', 'gemini'] as const) {
   });
 }
 
-test('research citations survive as point notes, and source text is inert', async ({
-  page,
-  blankProject,
-}) => {
+test('research citations survive as point notes, and source text is inert', async ({ page }) => {
+  await openApp(page, { storage: rememberedKey });
   await page.route('https://api.openai.com/v1/models', (route) =>
     route.fulfill({ json: { data: [{ id: 'gpt-5-mini' }] } })
   );
@@ -357,11 +367,7 @@ test('research citations survive as point notes, and source text is inert', asyn
             : [text('Prepared with a source.')];
     return route.fulfill({ json: modelResponse(output) });
   });
-  await page.getByTestId('assistant-toggle').click();
-  await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
-  await page.getByTestId('assistant-connect').click();
-  await expect(page.getByTestId('assistant-settings-done')).toBeVisible();
-  await page.getByTestId('assistant-settings-done').click();
+  await openAssistant(page);
   await page.getByTestId('assistant-prompt').fill('Place the burial site of Du Guesclin');
   await page.getByTestId('assistant-send').click();
   await expect(page.locator('.assistant-result')).toContainText('1 element');
@@ -421,24 +427,18 @@ test('refreshes the API catalogue, searches models and uses the selected model',
 
 test('places thirds and midpoints on an existing line with links, undo and persistence', async ({
   page,
-  blankProject,
 }) => {
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('line-seeded')) return;
-    sessionStorage.setItem('line-seeded', '1');
-    const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-    projects[0].data.lineSegments = [
-      {
-        id: 'line-ab',
-        name: 'AB',
-        mode: 'coordinate',
-        center: { lat: 60, lon: 0 },
-        endpoint: { lat: 60, lon: 9 },
-      },
-    ];
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
-  });
-  await page.reload();
+  const project = fixtureProject();
+  project.data.lineSegments = [
+    {
+      id: 'line-ab',
+      name: 'AB',
+      mode: 'coordinate',
+      center: { lat: 60, lon: 0 },
+      endpoint: { lat: 60, lon: 9 },
+    },
+  ];
+  await openApp(page, { projects: [project], storage: rememberedKey });
   await expect(page.getByTestId('layers-sidebar')).toContainText('AB');
   await page.route('https://api.openai.com/v1/models', (route) =>
     route.fulfill({ json: { data: [{ id: 'gpt-5-mini' }] } })
@@ -477,10 +477,7 @@ test('places thirds and midpoints on an existing line with links, undo and persi
       ),
     });
   });
-  await page.getByTestId('assistant-toggle').click();
-  await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
-  await page.getByTestId('assistant-connect').click();
-  await page.getByTestId('assistant-settings-done').click();
+  await openAssistant(page);
   await page.getByTestId('assistant-prompt').fill('Place un point au tiers et un au milieu de AB.');
   await page.getByTestId('assistant-send').click();
   await expect(page.locator('.assistant-result')).toContainText('2 element(s)');
@@ -503,7 +500,7 @@ test('places thirds and midpoints on an existing line with links, undo and persi
     .locator('.assistant-conversation-actions')
     .getByRole('button', { name: 'Undo' })
     .click();
-  await expect.poll(async () => (await read()).points.length).toBe(blankProject.data.points.length);
+  await expect.poll(async () => (await read()).points.length).toBe(project.data.points.length);
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(async () => (await read()).points.length).toBe(data.points.length);
   await page.reload();
@@ -511,48 +508,50 @@ test('places thirds and midpoints on an existing line with links, undo and persi
   expect((await read()).lineSegments[0].pointsOnLine).toHaveLength(2);
 });
 
-async function setupAssistantConstructions(page: Page) {
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('construction-seeded')) return;
-    sessionStorage.setItem('construction-seeded', '1');
-    const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-    projects[0].data.lineSegments = [
-      {
-        id: 'ab',
-        name: 'AB',
-        mode: 'coordinate',
-        center: { lat: 48, lon: 2 },
-        endpoint: { lat: 48, lon: 8 },
-      },
-      {
-        id: 'cd',
-        name: 'CD',
-        mode: 'coordinate',
-        center: { lat: 46, lon: 5 },
-        endpoint: { lat: 50, lon: 5 },
-      },
-    ];
-    projects[0].data.circles = [
-      { id: 'circle-c', name: 'Circle C', center: { lat: 48, lon: 2 }, radius: 10 },
-    ];
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
-  });
-  await page.reload();
+type FixtureProject = ReturnType<typeof fixtureProject>;
+
+/**
+ * Opens the fixture project with lines AB and CD and circle C, then the assistant, connected.
+ * `change` adapts the project before it is stored. Returns the stored project.
+ */
+async function setupAssistantConstructions(
+  page: Page,
+  change?: (project: FixtureProject) => void
+): Promise<FixtureProject> {
+  const project = fixtureProject();
+  project.data.lineSegments = [
+    {
+      id: 'ab',
+      name: 'AB',
+      mode: 'coordinate',
+      center: { lat: 48, lon: 2 },
+      endpoint: { lat: 48, lon: 8 },
+    },
+    {
+      id: 'cd',
+      name: 'CD',
+      mode: 'coordinate',
+      center: { lat: 46, lon: 5 },
+      endpoint: { lat: 50, lon: 5 },
+    },
+  ];
+  project.data.circles = [
+    { id: 'circle-c', name: 'Circle C', center: { lat: 48, lon: 2 }, radius: 10 },
+  ];
+  change?.(project);
+  await openApp(page, { projects: [project], storage: rememberedKey });
   await expect(page.getByTestId('layers-sidebar')).toContainText('AB');
   await page.route('https://api.openai.com/v1/models', (route) =>
     route.fulfill({ json: { data: [{ id: 'gpt-5-mini' }] } })
   );
-  await page.getByTestId('assistant-toggle').click();
-  await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
-  await page.getByTestId('assistant-connect').click();
-  await page.getByTestId('assistant-settings-done').click();
+  await openAssistant(page);
+  return project;
 }
 
 test('selection, conversational corrections, preview, rename and targeted deletion use real map history', async ({
   page,
-  blankProject,
 }) => {
-  await setupAssistantConstructions(page);
+  const project = await setupAssistantConstructions(page);
   let turn = 0;
   let action = 'create';
   let pointId = '';
@@ -623,12 +622,11 @@ test('selection, conversational corrections, preview, rename and targeted deleti
   action = 'rename';
   await send('Renomme-le Repère.');
   await expect(page.getByTestId('layers-sidebar')).toContainText('Repère');
-  expect((await data()).points.length).toBe(blankProject.data.points.length + 1);
+  expect((await data()).points.length).toBe(project.data.points.length + 1);
   action = 'delete';
   await send('Annule seulement le cercle C.');
   await expect(page.getByTestId('assistant-preview')).toContainText('Delete Circle C');
   expect((await data()).circles).toHaveLength(1);
-  await page.screenshot({ path: '/tmp/geochase-assistant-preview.png' });
   await page.getByTestId('assistant-apply').click();
   await expect.poll(async () => (await data()).circles.length).toBe(0);
   await page
@@ -658,7 +656,6 @@ test('selection, conversational corrections, preview, rename and targeted deleti
 
 test('ambiguity offers actual choices and passes the clicked ID to the next request', async ({
   page,
-  blankProject,
 }) => {
   await setupAssistantConstructions(page);
   let turn = 0;
@@ -702,41 +699,23 @@ test('ambiguity offers actual choices and passes the clicked ID to the next requ
   await choices.getByRole('button', { name: 'CD', exact: true }).click();
   await expect(page.getByTestId('layers-sidebar')).toContainText('Middle CD');
   expect(requests[2]!.instructions).toContain('"selection":[{"type":"lineSegment","id":"cd"');
-  expect(blankProject.id).toBeTruthy();
 });
 
 test('renaming a linked point preserves its line references, including after a combined move and construction', async ({
   page,
-  blankProject,
 }) => {
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('linked-point-seeded')) return;
-    sessionStorage.setItem('linked-point-seeded', '1');
-    const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-    projects[0].data.points.push({
+  const project = await setupAssistantConstructions(page, (seed) => {
+    seed.data.points.push({
       id: 'linked',
       name: 'Linked point',
       coordinates: { lat: 48, lon: 4 },
       lineId: 'ab',
     });
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
-  });
-  await setupAssistantConstructions(page);
-  // Seed the manual association on initial load, independently from AI construction metadata.
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('linked-reference-seeded')) return;
-    sessionStorage.setItem('linked-reference-seeded', '1');
-    const projects = JSON.parse(localStorage.getItem('geochase_projects')!);
-    projects[0].data.lineSegments.find((line: { id: string }) => line.id === 'ab').pointsOnLine = [
+    // The manual association, independent from AI construction metadata.
+    seed.data.lineSegments.find((line: { id: string }) => line.id === 'ab').pointsOnLine = [
       'linked',
     ];
-    localStorage.setItem('geochase_projects', JSON.stringify(projects));
   });
-  await page.reload();
-  await page.getByTestId('assistant-toggle').click();
-  await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
-  await page.getByTestId('assistant-connect').click();
-  await page.getByTestId('assistant-settings-done').click();
   let turn = 0;
   await page.route('https://api.openai.com/v1/responses', (route) => {
     turn++;
@@ -788,7 +767,7 @@ test('renaming a linked point preserves its line references, including after a c
   expect(line.startPointId).toBe('linked');
   expect(line.endPointId).toBe('point-3');
   expect(line.center.lon).toBeCloseTo(6, 8);
-  expect(result.points).toHaveLength(blankProject.data.points.length + 1);
+  expect(result.points).toHaveLength(project.data.points.length);
   await page.reload();
   expect(
     (await read()).lineSegments.find((l: { id: string }) => l.id === line.id).startPointId
@@ -797,13 +776,17 @@ test('renaming a linked point preserves its line references, including after a c
 
 test('a storage failure rolls the complete assistant action back and allows retry', async ({
   page,
-  blankProject,
 }) => {
-  await setupAssistantConstructions(page);
+  const project = await setupAssistantConstructions(page);
   await page.evaluate(() => {
     Storage.prototype.setItem = new Proxy(Storage.prototype.setItem, {
       apply(target, storage, args) {
-        if (args[0] === 'geochase_projects' && Reflect.get(window, 'failAssistantSave')) {
+        // Only the assistant's save fails, not an autosave still pending from the boot.
+        if (
+          args[0] === 'geochase_projects' &&
+          String(args[1]).includes('Atomic point') &&
+          Reflect.get(window, 'failAssistantSave')
+        ) {
           Reflect.set(window, 'failAssistantSave', false);
           throw new DOMException('Quota exceeded', 'QuotaExceededError');
         }
@@ -839,7 +822,7 @@ test('a storage failure rolls the complete assistant action back and allows retr
     await page.evaluate(
       () => JSON.parse(localStorage.getItem('geochase_projects')!)[0].data.points.length
     )
-  ).toBe(blankProject.data.points.length);
+  ).toBe(project.data.points.length);
   await page.getByTestId('assistant-send').click();
   await expect(page.getByTestId('layers-sidebar')).toContainText('Atomic point');
   await expect(page.getByTestId('assistant-error')).toHaveCount(0);
@@ -847,7 +830,6 @@ test('a storage failure rolls the complete assistant action back and allows retr
 
 test('preview controls remain usable on a small screen and closing discards the preview', async ({
   page,
-  blankProject,
 }) => {
   await setupAssistantConstructions(page);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -869,7 +851,6 @@ test('preview controls remain usable on a small screen and closing discards the 
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(844);
-  await page.screenshot({ path: '/tmp/geochase-assistant-small-screen.png' });
   await page
     .getByTestId('assistant-panel')
     .getByRole('button', { name: 'Close', exact: true })
@@ -880,61 +861,12 @@ test('preview controls remain usable on a small screen and closing discards the 
       () => JSON.parse(localStorage.getItem('geochase_projects')!)[0].data.circles[0].radius
     )
   ).toBe(10);
-  expect(blankProject.id).toBeTruthy();
 });
 
-test('a pasted image becomes an attachment sent with the request, pasted text stays text', async ({
+test('a pasted image is attached and sent, remembered for the next message and compared with real place photos; pasted text stays text', async ({
   page,
-  blankProject,
 }) => {
-  await page.route('https://api.openai.com/v1/models', (route) =>
-    route.fulfill({ json: { data: [{ id: 'gpt-5-mini' }] } })
-  );
-  const requests: Record<string, unknown>[] = [];
-  await page.route('https://api.openai.com/v1/responses', (route) => {
-    requests.push(route.request().postDataJSON());
-    return route.fulfill({ json: modelResponse([text('I can see the image.')]) });
-  });
-  await page.getByTestId('assistant-toggle').click();
-  await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
-  await page.getByTestId('assistant-connect').click();
-  await page.getByTestId('assistant-settings-done').click();
-  const prompt = page.getByTestId('assistant-prompt');
-  // A 1×1 PNG, pasted like a screenshot from the clipboard.
-  await prompt.evaluate((element) => {
-    const png = Uint8Array.from(
-      atob(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-      ),
-      (c) => c.codePointAt(0)!
-    );
-    const data = new DataTransfer();
-    data.items.add(new File([png], 'image.png', { type: 'image/png' }));
-    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
-  });
-  await expect(page.locator('.assistant-attachments')).toContainText('Pasted image.png');
-  await expect(prompt).toHaveValue('');
-  await prompt.fill('What is in this picture?');
-  await page.getByTestId('assistant-send').click();
-  await expect(page.locator('.assistant-message.assistant')).toContainText('I can see the image.');
-  const input = requests[0]!.input as { role?: string; content?: unknown }[];
-  expect(input.findLast((item) => item.role === 'user')!.content).toContainEqual({
-    type: 'input_image',
-    image_url: expect.stringMatching(/^data:image\/png;base64,iVBOR/),
-  });
-  await prompt.evaluate((element) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', 'just text');
-    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
-  });
-  await expect(page.locator('form .assistant-attachments')).toHaveCount(0);
-  expect(blankProject.id).toBeTruthy();
-});
-
-test('a pasted image is remembered for the next message and compared with real place photos', async ({
-  page,
-  blankProject,
-}) => {
+  await openApp(page, { storage: rememberedKey });
   await page.route('https://api.openai.com/v1/models', (route) =>
     route.fulfill({ json: { data: [{ id: 'gpt-5-mini' }] } })
   );
@@ -986,28 +918,37 @@ test('a pasted image is remembered for the next message and compared with real p
           : [text('The pasted image looks like the photo of Paris.')];
     return route.fulfill({ json: modelResponse(output) });
   });
-  await page.getByTestId('assistant-toggle').click();
-  await page.getByTestId('assistant-key').locator('input').fill('sk-proj-e2e-fake');
-  await page.getByTestId('assistant-connect').click();
-  await page.getByTestId('assistant-settings-done').click();
+  await openAssistant(page);
   const prompt = page.getByTestId('assistant-prompt');
+  // A 1×1 PNG, pasted like a screenshot from the clipboard.
   await prompt.evaluate((element) => {
-    const data = new DataTransfer();
-    data.items.add(
-      new File([Uint8Array.from([0x89, 0x50, 0x4e, 0x47])], 'image.png', { type: 'image/png' })
+    const png = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+      ),
+      (c) => c.codePointAt(0)!
     );
+    const data = new DataTransfer();
+    data.items.add(new File([png], 'image.png', { type: 'image/png' }));
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
   });
+  await expect(page.locator('.assistant-attachments')).toContainText('Pasted image.png');
+  await expect(prompt).toHaveValue('');
   await prompt.fill('Here is a church photo.');
   await page.getByTestId('assistant-send').click();
   await expect(page.getByTestId('assistant-remembered')).toContainText('1 earlier attachment');
+  type Item = { role?: string; type?: string; content?: unknown; output?: unknown };
+  const first = requests[0]!.input as Item[];
+  expect(first.findLast((item) => item.role === 'user')!.content).toContainEqual({
+    type: 'input_image',
+    image_url: expect.stringMatching(/^data:image\/png;base64,iVBOR/),
+  });
 
   await prompt.fill('Which point looks like it?');
   await page.getByTestId('assistant-send').click();
   await expect(page.locator('.assistant-message.assistant').last()).toContainText(
     'looks like the photo of Paris'
   );
-  type Item = { role?: string; type?: string; content?: unknown; output?: unknown };
   const second = requests[1]!.input as Item[];
   expect(second.findLast((item) => item.role === 'user')!.content).toContainEqual(
     expect.objectContaining({ type: 'input_image' })
@@ -1025,7 +966,12 @@ test('a pasted image is remembered for the next message and compared with real p
 
   await page.getByTestId('assistant-remembered').getByRole('button').click();
   await expect(page.getByTestId('assistant-remembered')).toHaveCount(0);
-  expect(blankProject.id).toBeTruthy();
+  await prompt.evaluate((element) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'just text');
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  });
+  await expect(page.locator('form .assistant-attachments')).toHaveCount(0);
 });
 
 test('runs MCP calls on the map and lists them in the MCP tab, not in the chat', async ({

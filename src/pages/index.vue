@@ -104,7 +104,16 @@
 
 <script lang="ts" setup>
 import type { useNoteTooltips } from '@/composables/useNoteTooltips';
-import { computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDisplay } from 'vuetify';
 import AssistantPanel from '@/components/assistant/AssistantPanel.vue';
@@ -113,13 +122,11 @@ import MapControls from '@/components/layout/MapControls.vue';
 import ToolsButton from '@/components/layout/ToolsButton.vue';
 import ToolsToolbar from '@/components/layout/ToolsToolbar.vue';
 import TopBar from '@/components/layout/TopBar.vue';
-import SearchAlongPanelInline from '@/components/search/SearchAlongPanel.vue';
 import SidebarLayersPanel from '@/components/sidebar/SidebarLayersPanel.vue';
 import CursorTooltip from '@/components/ui/CursorTooltip.vue';
 import IntersectionLineEditStatus from '@/components/ui/IntersectionLineEditStatus.vue';
 import MapEffects from '@/components/ui/MapEffects.vue';
 import ModalsContainer from '@/components/ui/ModalsContainer.vue';
-import PdfViewer from '@/components/ui/PdfViewer.vue';
 import PrecisionModeIndicator from '@/components/ui/PrecisionModeIndicator.vue';
 import SidebarToggleButton from '@/components/ui/SidebarToggleButton.vue';
 import ToastNotifications from '@/components/ui/ToastNotifications.vue';
@@ -135,6 +142,12 @@ import { useViewDataSync } from '@/composables/useViewDataSync';
 import { useAssistantStore } from '@/stores/assistant';
 import { useProjectsStore } from '@/stores/projects';
 import { useUIStore } from '@/stores/ui';
+
+// Loaded when first shown: they bring pdf.js and the buffer geometry, unused at startup.
+const PdfViewer = defineAsyncComponent(() => import('@/components/ui/PdfViewer.vue'));
+const SearchAlongPanelInline = defineAsyncComponent(
+  () => import('@/components/search/SearchAlongPanel.vue')
+);
 
 const { t } = useI18n();
 const uiStore = useUIStore();

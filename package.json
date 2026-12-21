@@ -21,6 +21,7 @@
     "test:unit:ui": "vitest --ui",
     "test:unit:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:serve": "vite build --mode e2e --outDir node_modules/.cache/e2e-dist --emptyOutDir && vite preview --mode e2e --outDir node_modules/.cache/e2e-dist --port 3000 --strictPort",
     "test:e2e:report": "playwright show-report",
     "test:e2e:coverage": "VITE_COVERAGE=true playwright test --config=playwright.coverage.config.ts",
     "test:e2e:coverage:report": "npx nyc report --reporter=text --reporter=html --reporter=lcov",
