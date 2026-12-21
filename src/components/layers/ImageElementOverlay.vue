@@ -92,6 +92,7 @@ import {
   imagePivotFromMap,
   resizeImage,
   rotateImage,
+  scaleImage,
   snapImagePivot,
 } from '@/services/imageElements';
 import { useLayersStore } from '@/stores/layers';
@@ -101,6 +102,8 @@ const props = defineProps<{
   image: ImageElement;
   opacityPreview?: number;
   rotationPreview?: number;
+  /** Zoom factor applied to the stored size, around the pivot. */
+  scalePreview?: number;
   placingPivot?: boolean;
 }>();
 const emit = defineEmits<{ 'pivot-placed': []; 'cancel-pivot': [] }>();
@@ -117,13 +120,15 @@ const viewRotation = ref(0);
 // zoom remains available over the image while its editing controls are active.
 const overlay = new Overlay({ positioning: 'center-center', stopEvent: false, insertFirst: false });
 overlay.set('imageElement', true);
-const placement = computed(
-  () =>
-    preview.value ??
-    (props.rotationPreview === undefined
-      ? props.image
-      : { ...props.image, ...rotateImage(props.image, props.rotationPreview, layers.points) })
-);
+const placement = computed(() => {
+  if (preview.value) return preview.value;
+  let image = props.image;
+  if (props.rotationPreview !== undefined)
+    image = { ...image, ...rotateImage(image, props.rotationPreview, layers.points) };
+  if (props.scalePreview !== undefined)
+    image = { ...image, ...scaleImage(image, props.scalePreview, layers.points) };
+  return image;
+});
 const pivotPosition = computed(() =>
   imagePivotFromMap(placement.value, imagePivotCoordinate(placement.value, layers.points), false)
 );

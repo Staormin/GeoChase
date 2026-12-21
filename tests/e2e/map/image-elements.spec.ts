@@ -618,7 +618,7 @@ async function placePivot(page: Page) {
   await page.locator('[data-layer-type="image"] .layer-item-info').first().click();
   await waitForMapIdle(page);
   const box = (await page.locator('.map-image-selected').boundingBox())!;
-  await page.getByRole('button', { name: 'Place rotation pivot', exact: true }).click();
+  await page.getByRole('button', { name: 'Place rotation and zoom pivot', exact: true }).click();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
   await expect(page.locator('[data-image-handle="pivot"]')).toBeVisible();
   await expect.poll(async () => (await images(page))[0]?.pivot?.x).toBeCloseTo(0.3, 2);
@@ -706,6 +706,51 @@ test('custom pivot remains fixed during live rotation, survives undo/reload and 
   await expect.poll(async () => (await images(page))[0]).toEqual(movedPivot);
 });
 
+test('zooms from the edit bar around the pivot, by typing or with the wheel, and undoes', async ({
+  page,
+  blankProject,
+}) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await importImage(page);
+  await placePivot(page);
+  const anchored = (await images(page))[0]!;
+  const pivot = await pivotPixel(page);
+  const box = (await page.locator('.map-image-selected').boundingBox())!;
+  const field = page.getByRole('spinbutton', { name: 'Zoom (%)', exact: true });
+  await expect(field).toHaveValue('100');
+  await field.fill('50');
+  await expect
+    .poll(async () => (await page.locator('.map-image-selected').boundingBox())!.width)
+    .toBeCloseTo(box.width / 2, 0);
+  await expectPivotAt(page, pivot);
+  await field.press('Enter');
+  await expect.poll(async () => (await images(page))[0]!.width).toBeCloseTo(anchored.width / 2, 6);
+  const zoomed = (await images(page))[0]!;
+  expect(zoomed.height).toBeCloseTo(anchored.height / 2, 6);
+  expect(zoomed.rotation).toBe(anchored.rotation);
+  expect(zoomed.center).not.toEqual(anchored.center);
+  expect(zoomed.pivot!.x).toBeCloseTo(anchored.pivot!.x, 6);
+  expect(zoomed.pivot!.y).toBeCloseTo(anchored.pivot!.y, 6);
+  await expect(field).toHaveValue('50');
+  await expectPivotAt(page, pivot);
+  await field.hover();
+  await page.mouse.wheel(0, -120);
+  await expect(field).toHaveValue('51');
+  await expectPivotAt(page, pivot);
+  await field.press('Tab');
+  await expect
+    .poll(async () => (await images(page))[0]!.width)
+    .toBeCloseTo(anchored.width * 0.51, 6);
+  await expectPivotAt(page, pivot);
+  await page.getByTestId('undo-btn').click();
+  await expect.poll(async () => (await images(page))[0]).toEqual(zoomed);
+  await page.getByTestId('undo-btn').click();
+  await expect.poll(async () => (await images(page))[0]).toEqual(anchored);
+  await expect(field).toHaveValue('100');
+  await expectPivotAt(page, pivot);
+});
+
 async function pointPixel(page: Page, id: string) {
   return page.evaluate((id) => {
     const element = document.querySelector('#map') as HTMLElement & {
@@ -781,7 +826,7 @@ test('anchors rotation to an existing point, follows its coordinates and restore
 });
 
 async function anchorPivotToPoint(page: Page, id: string) {
-  await page.getByRole('button', { name: 'Place rotation pivot', exact: true }).click();
+  await page.getByRole('button', { name: 'Place rotation and zoom pivot', exact: true }).click();
   const origin = await pivotPixel(page);
   const target = await pointPixel(page, id);
   await page.mouse.move(origin.x, origin.y);

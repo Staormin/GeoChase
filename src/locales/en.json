@@ -106,7 +106,7 @@
     "label": "Image",
     "loadError": "Could not load the image “{name}”.",
     "manipulate": "Move or transform {name}",
-    "movePivot": "Move rotation pivot",
+    "movePivot": "Move rotation and zoom pivot",
     "name": "Image name (optional)",
     "opacity": "Opacity",
     "opacityValue": "Opacity {value}%",
@@ -116,7 +116,7 @@
     "pdfScale": "Import scale: 1:{scale}",
     "pivot": "Pivot",
     "pivotHint": "Drag the marker or click the map. The pivot snaps to nearby existing points.",
-    "placePivot": "Place rotation pivot",
+    "placePivot": "Place rotation and zoom pivot",
     "plural": "Images",
     "resetPivot": "Reset pivot to centre",
     "resize": "Resize image",
@@ -124,7 +124,9 @@
     "rotation": "Rotation",
     "saveError": "Could not save the image. Check available browser storage and try again.",
     "showAll": "Show all images",
-    "title": "Import an image or PDF page"
+    "title": "Import an image or PDF page",
+    "zoom": "Zoom (%)",
+    "zoomHint": "Percentage of the image size when it was selected. Zooms around the pivot."
   },
   "history": {
     "title": "History",

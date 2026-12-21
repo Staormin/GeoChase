@@ -6,6 +6,7 @@
     :opacity-preview="selected?.id === image.id ? opacity / 100 : undefined"
     :placing-pivot="selected?.id === image.id && placingPivot"
     :rotation-preview="selected?.id === image.id ? rotationPreview : undefined"
+    :scale-preview="selected?.id === image.id ? zoomPreview : undefined"
     @cancel-pivot="placingPivot = false"
     @pivot-placed="placingPivot = false"
   />
@@ -60,6 +61,24 @@
       />
     </label>
 
+    <label class="image-zoom-field">
+      <span>{{ $t('imageElement.zoom') }}</span>
+
+      <input
+        :aria-label="$t('imageElement.zoom')"
+        min="1"
+        step="1"
+        :title="$t('imageElement.zoomHint')"
+        type="number"
+        :value="zoomInput"
+        @blur="zoom"
+        @change="zoom"
+        @input="previewZoom"
+        @keydown.enter="($event.target as HTMLInputElement).blur()"
+        @wheel.stop.prevent="wheelZoom"
+      />
+    </label>
+
     <v-btn
       :aria-label="$t('imageElement.placePivot')"
       :aria-pressed="placingPivot"
@@ -108,7 +127,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useMapContext } from '@/composables/mapContext';
-import { rotateImage } from '@/services/imageElements';
+import { rotateImage, scaleImage } from '@/services/imageElements';
 import { useLayersStore } from '@/stores/layers';
 import { useProjectsStore } from '@/stores/projects';
 import { useUIStore } from '@/stores/ui';
@@ -137,6 +156,19 @@ watch(
   () => {
     rotationPreview.value = undefined;
     rotationInput.value = String(Math.round((selected.value?.rotation ?? 0) * 10) / 10);
+  },
+  { immediate: true }
+);
+// The zoom is a percentage of the width the image had when it was selected.
+const zoomBase = ref(1);
+const zoomPreview = ref<number>();
+const zoomInput = ref('100');
+watch(
+  () => [selected.value?.id, selected.value?.width] as const,
+  ([id, width], previous) => {
+    if (width !== undefined && id !== previous?.[0]) zoomBase.value = width;
+    zoomPreview.value = undefined;
+    zoomInput.value = formatZoom(width);
   },
   { immediate: true }
 );
@@ -200,6 +232,41 @@ function wheelRotate(event: WheelEvent) {
   else input.stepDown();
   previewRotation(event);
 }
+function formatZoom(width = zoomBase.value) {
+  return String(Math.round((width / zoomBase.value) * 1000) / 10);
+}
+/** Factor taking the selected image from its current size to `percent` of its size at selection. */
+function zoomFactor(percent: number) {
+  if (!selected.value || !Number.isFinite(percent) || percent <= 0) return undefined;
+  const factor = ((percent / 100) * zoomBase.value) / selected.value.width;
+  return Number.isFinite(factor) && factor > 0 ? factor : undefined;
+}
+function zoom(event: Event) {
+  if (!selected.value) return;
+  const input = event.target as HTMLInputElement;
+  const factor = zoomFactor(input.valueAsNumber);
+  if (factor !== undefined && factor !== 1) {
+    const scaled = scaleImage(selected.value, factor, layers.points);
+    if (Math.abs(scaled.center.lat) <= 85.06) layers.updateImage(selected.value.id, scaled);
+  }
+  input.value = formatZoom(selected.value.width);
+  zoomInput.value = input.value;
+  zoomPreview.value = undefined;
+}
+function previewZoom(event: Event) {
+  const input = event.target as HTMLInputElement;
+  zoomInput.value = input.value;
+  zoomPreview.value = zoomFactor(input.valueAsNumber);
+}
+function wheelZoom(event: WheelEvent) {
+  if (!selected.value || event.deltaY === 0) return;
+  const input = event.target as HTMLInputElement;
+  input.focus({ preventScroll: true });
+  if (!Number.isFinite(input.valueAsNumber)) input.value = formatZoom(selected.value.width);
+  if (event.deltaY < 0) input.stepUp();
+  else input.stepDown();
+  previewZoom(event);
+}
 </script>
 <style scoped>
 .image-edit-bar {
@@ -248,7 +315,8 @@ function wheelRotate(event: WheelEvent) {
 .image-opacity-field {
   width: 110px;
 }
-.image-rotation-field {
+.image-rotation-field,
+.image-zoom-field {
   width: 65px;
 }
 @media (max-width: 700px) {

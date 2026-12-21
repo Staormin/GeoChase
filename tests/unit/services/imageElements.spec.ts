@@ -8,6 +8,7 @@ import {
   imagePivotFromMap,
   resizeImage,
   rotateImage,
+  scaleImage,
   snapImagePivot,
 } from '@/services/imageElements';
 
@@ -100,6 +101,46 @@ describe('image rotation pivot', () => {
     expect(
       parseProjectJSON(JSON.stringify({ data: { images: [anchored] } })).data.images?.[0]?.pivot
     ).toEqual(anchored.pivot);
+  });
+});
+
+describe('image zoom pivot', () => {
+  it('keeps a custom pivot fixed, and at the same place in the image, while zooming in and out', () => {
+    const original = { ...image, pivot: { x: 0.17, y: 0.73 } };
+    const pivot = imagePivotCoordinate(original);
+    for (const factor of [0.25, 0.5, 1.7, 3]) {
+      const scaled = { ...original, ...scaleImage(original, factor) };
+      expect(scaled.width).toBeCloseTo(image.width * factor, 6);
+      expect(scaled.height).toBeCloseTo(image.height * factor, 6);
+      expect(scaled.rotation).toBe(image.rotation);
+      closePoint(imagePivotCoordinate(scaled), pivot);
+      const local = imagePivotFromMap(scaled, pivot, false);
+      expect(local.x).toBeCloseTo(0.17, 8);
+      expect(local.y).toBeCloseTo(0.73, 8);
+      const restored = { ...scaled, ...scaleImage(scaled, 1 / factor) };
+      closePoint([restored.center.lon, restored.center.lat], [image.center.lon, image.center.lat]);
+    }
+  });
+  it('zooms around the centre without a custom pivot', () => {
+    expect(scaleImage(image, 2)).toEqual({ center: image.center, width: 4000, height: 2000 });
+    expect(scaleImage({ ...image, pivot: { x: 0.5, y: 0.5 } }, 0.5)).toEqual({
+      center: image.center,
+      width: 1000,
+      height: 500,
+    });
+  });
+  it('zooms around a referenced map point outside the image', () => {
+    const points = [{ id: 'pivot', name: 'Landmark', coordinates: { lon: 3, lat: 49 } }];
+    const fixed = imagePivotCoordinate({ ...image, pivotPointId: 'pivot' }, points);
+    const anchored = {
+      ...image,
+      pivotPointId: 'pivot',
+      pivot: imagePivotFromMap(image, fixed, false),
+    };
+    const scaled = { ...anchored, ...scaleImage(anchored, 0.4, points) };
+    expect(scaled.width).toBeCloseTo(image.width * 0.4, 6);
+    // The stored fractions still locate the point once the image is zoomed.
+    closePoint(imagePivotCoordinate({ ...scaled, pivotPointId: undefined }), fixed);
   });
 });
 

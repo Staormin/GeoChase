@@ -106,7 +106,7 @@
     "label": "Image",
     "loadError": "Impossible de charger l’image « {name} ».",
     "manipulate": "Déplacer ou transformer {name}",
-    "movePivot": "Déplacer le pivot de rotation",
+    "movePivot": "Déplacer le pivot de rotation et de zoom",
     "name": "Nom de l’image (facultatif)",
     "opacity": "Opacité",
     "opacityValue": "Opacité {value}%",
@@ -116,7 +116,7 @@
     "pdfScale": "Échelle à l’import : 1:{scale}",
     "pivot": "Pivot",
     "pivotHint": "Déplacez le repère ou cliquez sur la carte. Le pivot s’aimante aux points existants à proximité.",
-    "placePivot": "Placer le pivot de rotation",
+    "placePivot": "Placer le pivot de rotation et de zoom",
     "plural": "Images",
     "resetPivot": "Recentrer le pivot",
     "resize": "Redimensionner l’image",
@@ -124,7 +124,9 @@
     "rotation": "Rotation",
     "saveError": "Impossible d’enregistrer l’image. Vérifiez l’espace disponible dans le navigateur et réessayez.",
     "showAll": "Afficher toutes les images",
-    "title": "Importer une image ou une page PDF"
+    "title": "Importer une image ou une page PDF",
+    "zoom": "Zoom (%)",
+    "zoomHint": "Pourcentage de la taille de l’image au moment de sa sélection. Le zoom se fait autour du pivot."
   },
   "history": {
     "title": "Historique",

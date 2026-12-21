@@ -80,6 +80,12 @@ export function snapImagePivot(
   return { pivot: imagePivotFromMap(image, target, false), pivotPointId: nearest?.id };
 }
 
+function hasCustomPivot(image: ImageElement): boolean {
+  return Boolean(
+    image.pivotPointId || (image.pivot && (image.pivot.x !== 0.5 || image.pivot.y !== 0.5))
+  );
+}
+
 /** Rotate around a fixed map coordinate, translating the centre to keep the pivot stationary. */
 export function rotateImage(
   image: ImageElement,
@@ -87,8 +93,7 @@ export function rotateImage(
   points: PointElement[] = []
 ): Pick<ImageElement, 'center' | 'rotation'> {
   const rotation = ((angle % 360) + 360) % 360;
-  if (!image.pivotPointId && (!image.pivot || (image.pivot.x === 0.5 && image.pivot.y === 0.5)))
-    return { center: { ...image.center }, rotation };
+  if (!hasCustomPivot(image)) return { center: { ...image.center }, rotation };
   const pivot = imagePivotCoordinate(image, points);
   const center = fromLonLat([image.center.lon, image.center.lat]);
   const delta = ((rotation - image.rotation) * Math.PI) / 180;
@@ -99,6 +104,26 @@ export function rotateImage(
     pivot[1]! - dx * Math.sin(delta) + dy * Math.cos(delta),
   ]);
   return { center: { lon: lon!, lat: lat! }, rotation };
+}
+
+/**
+ * Zoom around the pivot: it keeps its map coordinate and its place in the image, so the
+ * stored pivot fractions stay valid.
+ */
+export function scaleImage(
+  image: ImageElement,
+  factor: number,
+  points: PointElement[] = []
+): Pick<ImageElement, 'center' | 'width' | 'height'> {
+  const size = { width: image.width * factor, height: image.height * factor };
+  if (!hasCustomPivot(image)) return { center: { ...image.center }, ...size };
+  const pivot = imagePivotCoordinate(image, points);
+  const center = fromLonLat([image.center.lon, image.center.lat]);
+  const [lon, lat] = toLonLat([
+    pivot[0]! + (center[0]! - pivot[0]!) * factor,
+    pivot[1]! + (center[1]! - pivot[1]!) * factor,
+  ]);
+  return { center: { lon: lon!, lat: lat! }, ...size };
 }
 
 export function resizeImage(
